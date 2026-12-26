@@ -4,14 +4,17 @@ Regole comuni (le stesse mostrate all'utente in Impostazioni › Dati):
   - codifica UTF-8 (anche con BOM) o Windows-1252; separatore `;`, `,` oppure tabulazione (si riconosce da solo);
   - la PRIMA RIGA è l'intestazione, con i nomi delle colonne (maiuscole e ordine non contano);
   - tutto o niente: se anche una sola riga non è valida non si importa nulla e si elencano gli errori;
-  - le righe già presenti (stessa data, importo e categoria; per le entrate stessa data, importo e descrizione;
-    per il patrimonio stesso mese) si saltano, quindi si può ripetere l'importazione senza creare doppioni.
+  - importi in un solo formato (validators.parse_amount): virgola o punto per i decimali, niente migliaia;
+  - le righe già presenti, uguali in tutto (per il patrimonio: stesso mese), si saltano: si può ripetere
+    l'importazione senza creare doppioni. Si CONTANO: se il file ha due righe identiche e nel database ce n'è una,
+    si aggiunge l'altra (due caffè uguali nello stesso giorno sono due spese).
 
 Qui non c'è nulla di Flask: le funzioni leggono, controllano e restituiscono righe pronte; è il blueprint a
 scrivere sul database.
 """
 import csv
 import io
+from collections import Counter
 from datetime import datetime
 
 from validators import ValidationError, parse_amount, parse_date, parse_int, parse_text, YEAR_MIN, YEAR_MAX
@@ -30,7 +33,7 @@ FORMATS = {
     'spese': {
         'title': 'Spese',
         'header': 'data;categoria;importo;descrizione',
-        'example': '2025-03-14;Alimentari;42,50;Spesa settimanale\n14/03/2025;Trasporti;1.250,00;Revisione auto',
+        'example': '2025-03-14;Alimentari;42,50;Spesa settimanale\n14/03/2025;Trasporti;1250,00;Revisione auto',
         'rules': ['data, categoria e importo sono obbligatorie; descrizione è facoltativa',
                   'la categoria deve esistere già (Impostazioni › Categorie), maiuscole escluse',
                   'puoi usare anche il file scaricato da Elenco › CSV (la colonna «Tipo» viene ignorata)'],
@@ -118,16 +121,6 @@ def flexible_date(raw):
     raise ValidationError('Data non valida (usa AAAA-MM-GG o GG/MM/AAAA).')
 
 
-def flexible_amount(raw, label='Importo', allow_zero=False):
-    """Importo con virgola o punto decimale e, se presente, il separatore delle migliaia ("1.250,50", "1,250.50")."""
-    text = str(raw or '').replace(' ', '').replace('€', '').replace(' ', '')
-    if ',' in text and '.' in text:
-        dec = ',' if text.rfind(',') > text.rfind('.') else '.'
-        text = text.replace('.' if dec == ',' else ',', '')
-        text = text.replace(',', '.')
-    return parse_amount(text, 'euro', label, allow_zero=allow_zero)
-
-
 def _unsafe_prefix(text):
     """L'esportazione CSV antepone un apice ai testi che iniziano con = + - @ (contro le formule di Excel):
     importando lo si toglie, così andata e ritorno restituiscono il testo originale."""
@@ -147,7 +140,7 @@ def parse_expenses(header, rows, categories):
             if cat.lower() not in categories:
                 raise ValidationError(f'categoria «{cat}» inesistente.' if cat else 'categoria mancante.')
             name, tipo = categories[cat.lower()]
-            ok.append(dict(date=flexible_date(_cell(row, idx['data'])), euro=flexible_amount(_cell(row, idx['importo'])),
+            ok.append(dict(date=flexible_date(_cell(row, idx['data'])), euro=parse_amount(_cell(row, idx['importo']), allow_zero=False),
                            category=name, type=tipo,
                            description=parse_text(_unsafe_prefix(_cell(row, idx['descrizione'])))))
         except ValidationError as e:
@@ -160,7 +153,7 @@ def parse_incomes(header, rows):
     ok, errors = [], []
     for n, row in rows:
         try:
-            ok.append(dict(date=flexible_date(_cell(row, idx['data'])), euro=flexible_amount(_cell(row, idx['importo'])),
+            ok.append(dict(date=flexible_date(_cell(row, idx['data'])), euro=parse_amount(_cell(row, idx['importo']), allow_zero=False),
                            description=parse_text(_unsafe_prefix(_cell(row, idx['descrizione'])))))
         except ValidationError as e:
             errors.append(f'Riga {n}: {e.message}')
@@ -216,7 +209,7 @@ def parse_wealth(header, rows, cfg):
             for pos, code in cols.items():
                 raw = _cell(row, pos)
                 if raw != '':
-                    values[code] = flexible_amount(raw, cfg['slots'][code]['label'], allow_zero=True)
+                    values[code] = parse_amount(raw, 'euro', cfg['slots'][code]['label'])
             if not values:
                 raise ValidationError('nessun importo in questa riga.')
             seen.add((anno, mese))
@@ -236,6 +229,26 @@ def wealth_export(cfg, months):
     for m in sorted(months, key=lambda m: (m['anno'], m['mese'])):
         w.writerow([m['anno'], m['mese']] + [f"{m['values'][c]:.2f}".replace('.', ',') if c in m['values'] else '' for c in codes])
     return '﻿' + buf.getvalue()
+
+
+def split_new(rows, existing, key):
+    """Le righe del file che mancano ancora: `existing` sono le chiavi già nel database, contate una per una."""
+    left = Counter(existing)
+    new = []
+    for r in rows:
+        if left[key(r)] > 0:
+            left[key(r)] -= 1
+        else:
+            new.append(r)
+    return new
+
+
+def expense_key(date, euro, category, description):
+    return date, round(euro, 2), category.lower(), description or ''
+
+
+def income_key(date, euro, description):
+    return date, round(euro, 2), description or ''
 
 
 def summarize(errors):

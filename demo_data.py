@@ -10,7 +10,7 @@ ESSENTIAL = ['Casa', 'Cibo', 'Bollette', 'Trasporti', 'Salute', 'Assicurazioni',
 EXTRA = ['Ristoranti', 'Hobby', 'Viaggi', 'Abbonamenti', 'Abbigliamento', 'Regali']
 
 PERSONAL_TABLES = ('expenses', 'incomes', 'patrimonio', 'wealth_values', 'wealth_slots', 'wealth_group_settings',
-                   'recurring_expenses', 'planned_expenses', 'budgets', 'category')
+                   'recurring_runs', 'recurring_expenses', 'planned_expenses', 'budgets', 'category')
 
 
 def add_months(d, n):
@@ -138,8 +138,11 @@ def populate(conn, uid, today=None):
             conn.execute('INSERT INTO budgets (user_id, year, kind, value, period) VALUES (?,?,?,?,?)', (uid, yr, kind, value, period))
     for day_, euro, typ, cat, desc, auto in [(1, 650, 'essential', 'Casa', 'Affitto', 1), (5, 25, 'essential', 'Telefono', 'Piano mobile', 1),
                                              (10, 35, 'extra', 'Abbonamenti', 'Streaming e musica', 0)]:
-        conn.execute('INSERT INTO recurring_expenses (user_id, day_of_month, euro, type, category, description, auto_insert) '
-                     'VALUES (?,?,?,?,?,?,?)', (uid, day_, euro, typ, cat, desc, auto))
+        conn.execute('INSERT INTO recurring_expenses (user_id, day_of_month, euro, type, category, description, auto_insert, start_month) '
+                     'VALUES (?,?,?,?,?,?,?,?)', (uid, day_, euro, typ, cat, desc, auto, today.strftime('%Y-%m')))
+    # Le spese di questo mese sono già qui sopra: le regole risultano già eseguite.
+    conn.execute('INSERT INTO recurring_runs (user_id, rule_id, month) SELECT user_id, id, start_month FROM recurring_expenses '
+                 'WHERE user_id=? AND day_of_month<=?', (uid, today.day))
     for n, euro, desc, cat, due in [(0, 120, 'Dentista', 'Salute', 20), (1, 180, 'Revisione auto', 'Trasporti', 12),
                                     (1, 60, 'Concerto', 'Hobby', 0), (2, 420, 'Assicurazione auto', 'Assicurazioni', 15),
                                     (2, 300, 'Regali di Natale', 'Regali', 0), (3, 900, 'Weekend sulla neve', 'Viaggi', 0),

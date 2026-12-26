@@ -10,10 +10,11 @@ due versioni non coincidono l'app si ferma con un messaggio, invece di lavorare 
 """
 import os
 
-SQLITE_LEVEL = 8          # schema_pg.sql + le migrazioni qui sotto comprendono le migrazioni SQLite fino a questa
+SQLITE_LEVEL = 9          # schema_pg.sql + le migrazioni qui sotto comprendono le migrazioni SQLite fino a questa
 LOCK_ID = 727274          # pg_advisory_lock: più processi non applicano le migrazioni insieme
 
-# Tabelle con dati personali (colonna user_id): chiave esterna verso users e Row-Level Security.
+# Tabelle con dati personali dello schema di partenza: chiave esterna verso users e Row-Level Security (migrazioni 2 e 3).
+# Quelle nate dopo (es. recurring_runs) hanno entrambe le cose nella propria migrazione: qui NON si aggiungono.
 PERSONAL_TABLES = ('category', 'expenses', 'incomes', 'budgets', 'planned_expenses', 'recurring_expenses',
                    'wealth_slots', 'wealth_group_settings', 'wealth_values', 'patrimonio')
 
@@ -126,11 +127,38 @@ CREATE TABLE auth_tokens (
 CREATE INDEX idx_auth_tokens_user ON auth_tokens (user_id, kind);
 """
 
+M5_RICORRENTI = f"""
+-- Migrazione SQLite 009: registro delle spese ricorrenti già inserite (una riga per regola e mese) e primo mese di cui
+-- ogni regola risponde. Le regole esistenti partono dal mese in corso; una spesa di questo mese con lo stesso importo e
+-- categoria vale come già inserita, una spesa per una sola regola (la prima con la prima, la seconda con la seconda…).
+ALTER TABLE recurring_expenses
+    ADD COLUMN start_month text NOT NULL DEFAULT '',
+    ADD CONSTRAINT recurring_start_ck CHECK (start_month = '' OR start_month ~ {MONTH_RE});
+UPDATE recurring_expenses SET start_month = to_char(CURRENT_DATE, 'YYYY-MM');
+CREATE TABLE recurring_runs (
+    user_id    integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    rule_id    integer NOT NULL REFERENCES recurring_expenses(id) ON DELETE CASCADE,
+    month      text NOT NULL CHECK (month ~ {MONTH_RE}),
+    expense_id integer,
+    PRIMARY KEY (user_id, rule_id, month)
+);
+INSERT INTO recurring_runs (user_id, rule_id, month, expense_id)
+SELECT r.user_id, r.id, r.start_month, e.id
+FROM (SELECT *, row_number() OVER (PARTITION BY user_id, round(euro::numeric, 2), lower(category) ORDER BY day_of_month, id) AS n
+      FROM recurring_expenses) r
+JOIN (SELECT *, row_number() OVER (PARTITION BY user_id, euro, lower(category) ORDER BY date, id) AS n
+      FROM expenses WHERE to_char(date, 'YYYY-MM') = to_char(CURRENT_DATE, 'YYYY-MM')) e
+  ON e.user_id = r.user_id AND e.euro = round(r.euro::numeric, 2) AND lower(e.category) = lower(r.category) AND e.n = r.n;
+ALTER TABLE recurring_runs ENABLE ROW LEVEL SECURITY;
+CREATE POLICY recurring_runs_own ON recurring_runs USING (user_id = current_uid()) WITH CHECK (user_id = current_uid());
+"""
+
 MIGRATIONS = [
     (1, 'tipi: date e importi', M1_TIPI),
     (2, 'vincoli: chiavi esterne e valori ammessi', M2_VINCOLI),
     (3, 'row-level security sulle tabelle personali', M3_RLS),
     (4, 'email degli utenti e codici monouso', M4_EMAIL),
+    (5, 'registro delle spese ricorrenti', M5_RICORRENTI),
 ]
 LATEST = MIGRATIONS[-1][0]
 SCHEMA_PG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'schema_pg.sql')

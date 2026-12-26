@@ -72,8 +72,10 @@
         che è diverso da zero.</li>
         <li><b>Spese ricorrenti</b>: regole che inseriscono da sole una spesa ogni mese (vedi sotto).</li>
     </ul>
-    <p class="guide-note">Se inserisci due volte la stessa spesa (stessa data, importo e categoria) il programma ti
-    avvisa e non la duplica.</p>
+    <p><b>Importi</b>: scrivi solo le cifre, con la virgola oppure il punto per i decimali (<code>1234,56</code> o
+    <code>1234.56</code>). Il separatore delle migliaia non si usa mai: <code>1.500</code> viene rifiutato.</p>
+    <p class="guide-note">Se inserisci una spesa identica a una già presente viene salvata lo stesso (due caffè uguali sono
+    due spese), ma il programma te lo fa notare: se era un doppione, eliminala da Elenco.</p>
 </section>
 
 <section id="ricorrenti" class="card">
@@ -82,11 +84,15 @@
     1 a 28, così esiste in ogni mese.</p>
     <ul>
         <li><b>Modalità</b>: <i>Chiedi conferma</i> (in cima a Input compare la spesa da confermare con un clic) oppure
-        <i>Inserimento automatico</i> (la spesa viene inserita da sola quando apri Input dopo il giorno previsto).</li>
+        <i>Inserimento automatico</i> (la spesa viene inserita da sola, con la data del giorno indicato, anche se quel giorno, o per mesi, non apri il programma).</li>
         <li><b>Data di termine</b> (facoltativa): dopo quella data la regola non inserisce più nulla. Utile per un
         abbonamento o una rata che finisce. Senza termine la regola continua.</li>
-        <li><b>Attiva</b>: l'interruttore sospende la regola senza cancellarla.</li>
-        <li>Una regola non inserisce una spesa se nel mese ne esiste già una con lo stesso importo e la stessa categoria.</li>
+        <li><b>Attiva</b>: l'interruttore sospende la regola senza cancellarla. Quando la riattivi riparte dal mese in corso: i mesi
+        della sospensione non si recuperano.</li>
+        <li>Ogni regola vale <b>una volta al mese</b>, indipendentemente dalle altre: due abbonamenti con lo stesso importo
+        e la stessa categoria vengono inseriti entrambi. Se poi correggi o elimini la spesa inserita, non ricompare.</li>
+        <li>Se crei una regola quando la spesa di questo mese l'hai già scritta a mano (stesso importo e categoria, e
+        stessa descrizione se c'è), per questo mese non la inserisce di nuovo.</li>
     </ul>
 </section>
 
@@ -160,13 +166,13 @@
     <h2>Spese previste</h2>
     <p>Un calendario dei prossimi mesi dove annoti spese che sai di dover fare (una tassa, una vacanza, una riparazione).
     Sono solo <b>promemoria</b>: non compaiono in elenco né nei grafici finché non le trasformi in spese vere con il
-    segno di spunta.</p>
+    segno di spunta. Un clic su un mese ne aggiunge una; con la matita la modifichi o la sposti in un altro mese.</p>
 </section>
 
 <section id="impostazioni" class="card">
     <h2>Impostazioni</h2>
     <ul>
-        <li><b>Categorie</b>: aggiungi categorie, <b>cambia l'ordine</b> (trascinandole o con le frecce: tutte le pagine lo rispettano), scegli quali mostrare come colonna del Monitor, eliminale. Se una categoria
+        <li><b>Categorie</b>: aggiungi categorie, <b>cambia l'ordine</b> (trascinandole o con le frecce: tutte le pagine lo rispettano), scegli quali mostrare come colonna della Tabella, eliminale. Se una categoria
         ha delle spese, quando la elimini scegli <b>a quale altra categoria riassegnarle</b>: spese, regole ricorrenti e
         spese previste passano alla nuova categoria e prendono il suo tipo.</li>
         <li><b>Budget</b>: gli obiettivi dell'anno scelto.</li>
@@ -184,7 +190,7 @@ patrimonio: anno;mese;&lt;nome di un conto&gt;;&lt;nome di un altro conto&gt;…
     <ul>
         <li>La prima riga è l'intestazione; le date possono essere <code>2025-03-14</code> o <code>14/03/2025</code>.</li>
         <li><b>Tutto o niente</b>: se una riga non è valida non viene importato nulla e ti viene detto quali righe correggere.</li>
-        <li>Le righe già presenti vengono saltate: puoi riprovare senza creare doppioni.</li>
+        <li>Le righe già presenti, uguali in tutto, vengono saltate: puoi riprovare senza creare doppioni. Gli importi seguono la stessa regola di Input: niente separatore delle migliaia.</li>
         <li>Le categorie delle spese devono esistere già: creale prima.</li>
     </ul>
     <h3>Email e password dimenticata</h3>

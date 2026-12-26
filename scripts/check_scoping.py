@@ -2,7 +2,7 @@
 
     python scripts/check_scoping.py
 
-Cerca nel codice dell'app (blueprints/ e helpers.py) ogni istruzione SQL che legge o scrive una tabella con
+Cerca nel codice dell'app (blueprints/, helpers.py e recurring.py) ogni istruzione SQL che legge o scrive una tabella con
 dati personali e NON contiene il filtro per utente (`current_uid()` o `user_id`). Un filtro dimenticato
 significherebbe che un utente vede o modifica i dati di un altro. Esce con codice 1 se ne trova.
 
@@ -15,7 +15,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PERSONAL = ('expenses', 'incomes', 'category', 'patrimonio', 'recurring_expenses', 'planned_expenses', 'budgets',
+PERSONAL = ('expenses', 'incomes', 'category', 'patrimonio', 'recurring_expenses', 'recurring_runs', 'planned_expenses', 'budgets',
             'wealth_values', 'wealth_slots', 'wealth_group_settings')
 TABLES = '|'.join(PERSONAL)
 STATEMENT = re.compile(rf'\b(FROM|JOIN|INTO|UPDATE)\s+({TABLES})\b', re.I)
@@ -37,7 +37,7 @@ def sql_strings(tree):
 
 
 def main():
-    files = [os.path.join(ROOT, 'helpers.py')]
+    files = [os.path.join(ROOT, f) for f in ('helpers.py', 'recurring.py')]
     bp = os.path.join(ROOT, 'blueprints')
     files += [os.path.join(bp, f) for f in sorted(os.listdir(bp)) if f.endswith('.py') and f not in SKIP]
     problems = 0

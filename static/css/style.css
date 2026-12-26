@@ -749,6 +749,15 @@ tbody td input:focus, tbody td select:focus { border-color: var(--accent); backg
 .prev-item-euro { font-size: 0.82rem; font-weight: 600; color: var(--text); white-space: nowrap; }
 .prev-item-actions { display: flex; gap: 2px; }
 .prev-item-actions form { margin: 0; }
+.prev-item-actions .btn { padding: 4px; }
+/* Con il mouse i pulsanti compaiono al passaggio, al posto dell'importo: così la descrizione ha spazio.
+   Su un dispositivo a tocco restano sempre visibili. */
+@media (hover: hover) {
+    .prev-item { position: relative; }
+    .prev-item-actions { position: absolute; right: 8px; opacity: 0; transition: opacity var(--transition); }
+    .prev-item:hover .prev-item-actions, .prev-item:focus-within .prev-item-actions { opacity: 1; }
+    .prev-item:hover .prev-item-euro, .prev-item:focus-within .prev-item-euro { visibility: hidden; }
+}
 .prev-total { font-size: 0.72rem; color: var(--text-muted); border-top: 1px solid var(--border); padding-top: 6px;
     display: flex; flex-direction: column; gap: 2px; text-align: right; }
 .prev-total-ess::before, .prev-total-ext::before { content: ''; display: inline-block; width: 8px; height: 8px;

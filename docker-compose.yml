@@ -13,6 +13,7 @@
 #           privilegi e soggetto alla Row-Level Security (non conosce la password del proprietario).
 #           Ascolta solo su 127.0.0.1:${APP_PORT}: davanti va un proxy con HTTPS (es. Caddy o nginx).
 #   backup  pg_dump ogni ${BACKUP_EVERY} secondi in ./backups, tiene le ultime ${BACKUP_KEEP} copie.
+#   recurring  ogni ora inserisce le spese ricorrenti automatiche dovute (scripts/run_recurring.py).
 #   mailpit solo con --profile dev: cattura le email dell'app (http://127.0.0.1:8025).
 services:
   db:
@@ -53,6 +54,7 @@ services:
     environment:
       DATABASE_URL: postgresql://bilancio_app:${APP_DB_PASSWORD}@db:5432/bilancio
       SECRET_KEY: ${SECRET_KEY:?imposta SECRET_KEY nel file .env}
+      TZ: ${TZ:-Europe/Rome}
       REGISTRATION_OPEN: ${REGISTRATION_OPEN:-1}
       COOKIE_SECURE: ${COOKIE_SECURE:-1}
       APP_PASSWORD_HASH: ${APP_PASSWORD_HASH:-}
@@ -70,6 +72,19 @@ services:
       APP_BASE_URL: ${APP_BASE_URL:-}
     ports:
       - "127.0.0.1:${APP_PORT:-8000}:8000"
+
+  # Spese ricorrenti automatiche: un controllo ogni ora, così entrano nel giorno indicato anche se nessuno apre l'app.
+  recurring:
+    build: .
+    command: ["sh", "-c", "while true; do python scripts/run_recurring.py; sleep 3600; done"]
+    init: true
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql://bilancio_app:${APP_DB_PASSWORD}@db:5432/bilancio
+      TZ: ${TZ:-Europe/Rome}
 
   backup:
     image: postgres:16-alpine

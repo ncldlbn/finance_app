@@ -68,6 +68,9 @@ MALFORMED_POST = [
     ('/impostazioni/add_category', {'name': '', 'type': 'zzz'}),
     ('/previste/add', {'month': '2026-13', 'euro': 'abc', 'description': 'x'}),
     ('/previste/99999/convert', {}),
+    ('/previste/99999/edit', {'month': '2026-11', 'euro': '5', 'description': 'x'}),
+    ('/previste/1/edit', {'month': '2026-11', 'euro': '1.500', 'description': 'x'}),
+    ('/input', {'action': 'add_expense', 'date': '2026-01-01', 'euro': '1.500', 'category': 'Cibo'}),
     ('/elenco/expense/99999/edit', {'date': 'x', 'euro': 'abc', 'category': 'x'}),
     ('/elenco/expense/1/edit', {'date': '2026-01-01', 'euro': 'abc', 'category': 'Cibo'}),
     ('/patrimonio/2026/13/edit', {'liq_1': '5'}),
@@ -194,7 +197,8 @@ def isolation_section():
     for pid in a['planned_expenses']:
         c_bruno.post(f'/previste/{pid}/delete', headers=HDR)
         c_bruno.post(f'/previste/{pid}/convert', headers=HDR)
-    c_bruno.post('/impostazioni/save', data={f'budget_{cid}': '999' for cid in a['category']}, headers=HDR)
+    for pid in a['planned_expenses']:
+        c_bruno.post(f'/previste/{pid}/edit', data={'month': '2026-11', 'euro': '999', 'description': 'rubata'}, headers=HDR)
     check(anna_before == snapshot(ids['anna']), 'bruno è riuscito a modificare o eliminare dati di anna')
     # ... e le scritture proprie finiscono solo sul proprio utente
     bruno_exp = len(rows('expenses', ids['bruno']))

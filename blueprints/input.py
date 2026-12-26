@@ -1,8 +1,9 @@
-from flask import Blueprint, render_template, request, flash, redirect, url_for, g
+from flask import Blueprint, render_template, request, flash, redirect, url_for
 from datetime import datetime
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from db import finance_db
+import recurring
 import wealth
 from helpers import category_info
 from validators import (ValidationError, parse_amount, parse_date, parse_int, parse_text, parse_id,
@@ -24,60 +25,17 @@ def get_categories_by_type(cat_type):
     return [row[0] for row in rows]
 
 
-def _get_recurring(conn):
-    rows = conn.execute(
-        "SELECT id, day_of_month, euro, type, category, description, auto_insert, active, end_date "
-        "FROM recurring_expenses WHERE user_id=current_uid() ORDER BY day_of_month, category"
-    ).fetchall()
-    keys = ['id', 'day_of_month', 'euro', 'type', 'category', 'description', 'auto_insert', 'active', 'end_date']
-    return [dict(zip(keys, r)) for r in rows]
+def _flash_inserted(what, twin):
+    """Una riga identica si inserisce comunque (due caffè uguali sono due spese): lo si fa solo notare."""
+    if twin:
+        flash(f"{what}. Ce n'era già una identica: se è un doppione, eliminala da Elenco.", 'warning')
+    else:
+        flash(f'{what} correttamente!', 'success')
 
 
-def _already_inserted(conn, rule, year, month):
-    """True se esiste già una spesa corrispondente a questa regola nel mese dato."""
-    return conn.execute(
-        "SELECT id FROM expenses WHERE user_id=current_uid() AND strftime('%Y-%m', date)=? "
-        "AND euro=? AND category=?",
-        (f"{year}-{month:02d}", rule['euro'], rule['category'])
-    ).fetchone() is not None
-
-
-def _occurrence(rule, today):
-    """Data (ISO) in cui la regola cade nel mese di `today`."""
-    return f"{today.year}-{today.month:02d}-{rule['day_of_month']:02d}"
-
-
-def _is_due(rule, today):
-    """True se la regola è attiva, il suo giorno è arrivato e non è oltre la data di termine (se c'è)."""
-    if not rule['active'] or rule['day_of_month'] > today.day:
-        return False
-    return not rule['end_date'] or _occurrence(rule, today) <= rule['end_date']
-
-
-def _insert_rule(conn, rule, today):
-    date_str = _occurrence(rule, today)
-    conn.execute(
-        "INSERT INTO expenses (date, euro, category, description, user_id, type) VALUES (?,?,?,?,current_uid(),?)",
-        (date_str, rule['euro'], rule['category'], rule['description'], rule['type']))
-
-
-def run_auto_insert(today=None):
-    """Inserisce silenziosamente le regole auto_insert=1 attive non ancora eseguite questo mese."""
-    if today is None:
-        today = datetime.today()
-    inserted = []
-    with finance_db() as conn:
-        rules = _get_recurring(conn)
-        for rule in rules:
-            if not rule['auto_insert'] or not _is_due(rule, today):
-                continue
-            if _already_inserted(conn, rule, today.year, today.month):
-                continue
-            _insert_rule(conn, rule, today)
-            inserted.append(rule['description'] or rule['category'])
-        if inserted:
-            conn.commit()
-    return inserted
+def _flash_auto(inserted):
+    if inserted:
+        flash(f'Inserite automaticamente: {recurring.summary(inserted)}.', 'info')
 
 
 def _parse_end_date(raw):
@@ -89,6 +47,7 @@ def _parse_end_date(raw):
 def index():
     if request.method == 'POST':
         action = request.form.get('action')
+        today  = datetime.today()
 
         if action == 'add_expense':
             date_val    = parse_date(request.form.get('date'))
@@ -96,18 +55,14 @@ def index():
             description = parse_text(request.form.get('description'))
             with finance_db() as conn:
                 category, tipo = category_info(conn, request.form.get('category'))
-                existing = conn.execute(
-                    "SELECT id FROM expenses WHERE date=? AND euro=? AND category=? AND user_id=current_uid()",
-                    (date_val, euro_f, category)
-                ).fetchone()
-                if existing:
-                    flash('Questa spesa è già presente!', 'warning')
-                else:
-                    conn.execute(
-                        "INSERT INTO expenses (date, euro, category, description, user_id, type) VALUES (?,?,?,?,current_uid(),?)",
-                        (date_val, euro_f, category, description, tipo))
-                    conn.commit()
-                    flash('Spesa inserita correttamente!', 'success')
+                twin = conn.execute(
+                    "SELECT 1 FROM expenses WHERE date=? AND euro=? AND category=? AND COALESCE(description, '')=? AND user_id=current_uid()",
+                    (date_val, euro_f, category, description)).fetchone()
+                conn.execute(
+                    "INSERT INTO expenses (date, euro, category, description, user_id, type) VALUES (?,?,?,?,current_uid(),?)",
+                    (date_val, euro_f, category, description, tipo))
+                conn.commit()
+            _flash_inserted('Spesa inserita', twin)
             return redirect(url_for('input.index', tab='spese'))
 
         elif action == 'add_income':
@@ -115,18 +70,13 @@ def index():
             euro_f      = parse_amount(request.form.get('euro'), allow_zero=False)
             description = parse_text(request.form.get('description'))
             with finance_db() as conn:
-                existing = conn.execute(
-                    "SELECT id FROM incomes WHERE date=? AND euro=? AND description=? AND user_id=current_uid()",
-                    (date_val, euro_f, description)
-                ).fetchone()
-                if existing:
-                    flash('Questa entrata è già presente!', 'warning')
-                else:
-                    conn.execute(
-                        "INSERT INTO incomes (date, euro, description, user_id) VALUES (?,?,?,current_uid())",
-                        (date_val, euro_f, description))
-                    conn.commit()
-                    flash('Entrata inserita correttamente!', 'success')
+                twin = conn.execute(
+                    "SELECT 1 FROM incomes WHERE date=? AND euro=? AND COALESCE(description, '')=? AND user_id=current_uid()",
+                    (date_val, euro_f, description)).fetchone()
+                conn.execute("INSERT INTO incomes (date, euro, description, user_id) VALUES (?,?,?,current_uid())",
+                             (date_val, euro_f, description))
+                conn.commit()
+            _flash_inserted('Entrata inserita', twin)
             return redirect(url_for('input.index', tab='entrate'))
 
         elif action == 'add_patrimonio':
@@ -161,11 +111,14 @@ def index():
             with finance_db() as conn:
                 category, tipo = category_info(conn, request.form.get('category'))
                 conn.execute(
-                    "INSERT INTO recurring_expenses (user_id, day_of_month, euro, type, category, description, auto_insert, active, end_date) "
-                    "VALUES (current_uid(),?,?,?,?,?,?,1,?)",
-                    (day, euro, tipo, category, description, auto_insert, end_date))
+                    "INSERT INTO recurring_expenses (user_id, day_of_month, euro, type, category, description, auto_insert, active, end_date, start_month) "
+                    "VALUES (current_uid(),?,?,?,?,?,?,1,?,?)",
+                    (day, euro, tipo, category, description, auto_insert, end_date, recurring.month_of(today)))
+                recurring.adopt(conn, max(recurring.rules(conn), key=lambda r: r['id']), today)
                 conn.commit()
+                inserted = recurring.run_due(conn, today)
             flash('Regola aggiunta!', 'success')
+            _flash_auto(inserted)
             return redirect(url_for('input.index', tab='ricorrenti'))
 
         elif action == 'edit_recurring':
@@ -180,15 +133,18 @@ def index():
                 category, tipo = category_info(conn, request.form.get('category'))
                 conn.execute(
                     "UPDATE recurring_expenses SET day_of_month=?, euro=?, type=?, category=?, "
-                    "description=?, auto_insert=?, end_date=? WHERE id=? AND user_id=current_uid()",
-                    (day, euro, tipo, category, description, auto_insert, end_date, rid))
+                    "description=?, auto_insert=?, end_date=?, start_month=? WHERE id=? AND user_id=current_uid()",
+                    (day, euro, tipo, category, description, auto_insert, end_date, recurring.month_of(today), rid))
                 conn.commit()
+                inserted = recurring.run_due(conn, today)
             flash('Regola aggiornata.', 'success')
+            _flash_auto(inserted)
             return redirect(url_for('input.index', tab='ricorrenti'))
 
         elif action == 'delete_recurring':
             rid = parse_id(request.form.get('id'))
             with finance_db() as conn:
+                conn.execute("DELETE FROM recurring_runs WHERE rule_id=? AND user_id=current_uid()", (rid,))
                 conn.execute("DELETE FROM recurring_expenses WHERE id=? AND user_id=current_uid()", (rid,))
                 conn.commit()
             flash('Regola eliminata.', 'success')
@@ -198,27 +154,22 @@ def index():
             rid    = parse_id(request.form.get('id'))
             active = parse_int(request.form.get('active'), 'active', 'Stato', 0, 1)
             with finance_db() as conn:
-                conn.execute("UPDATE recurring_expenses SET active=? WHERE id=? AND user_id=current_uid()", (active, rid))
+                # Riattivata: si riparte da questo mese, quelli della sospensione non si recuperano.
+                conn.execute("UPDATE recurring_expenses SET active=?, start_month=? WHERE id=? AND user_id=current_uid()",
+                             (active, recurring.month_of(today), rid))
                 conn.commit()
+                inserted = recurring.run_due(conn, today)
+            _flash_auto(inserted)
             return redirect(url_for('input.index', tab='ricorrenti'))
 
         elif action == 'confirm_recurring':
-            today = datetime.today()
             ids   = [parse_id(x, 'rule_ids') for x in request.form.getlist('rule_ids')]
             if not ids:
                 return redirect(url_for('input.index', tab='spese'))
             with finance_db() as conn:
-                rules = _get_recurring(conn)
-                rules_map = {r['id']: r for r in rules}
-                count = 0
-                for rid in ids:
-                    rule = rules_map.get(rid)
-                    if not rule or not _is_due(rule, today):
-                        continue
-                    if _already_inserted(conn, rule, today.year, today.month):
-                        continue
-                    _insert_rule(conn, rule, today)
-                    count += 1
+                month = recurring.month_of(today)
+                count = sum(recurring.insert(conn, r, month) for r in recurring.rules(conn)
+                            if r['id'] in ids and recurring.is_due(r, month, today))
                 if count:
                     conn.commit()
             flash(f'{count} {"spesa inserita" if count == 1 else "spese inserite"}!', 'success')
@@ -235,20 +186,9 @@ def index():
         active_tab = 'spese'
     anni_range     = list(range(today.year - 5, today.year + 2))
 
-    # Catch-up auto-insert
-    # L'account demo è in sola lettura: niente inserimenti automatici nemmeno qui.
-    auto_inserted = [] if g.user['is_demo'] else run_auto_insert(today)
-    if auto_inserted:
-        flash(f'Inserite automaticamente: {", ".join(auto_inserted)}.', 'info')
-
-    # Regole in attesa di conferma (auto_insert=False, attive, giorno <= oggi, non ancora inserite)
     with finance_db() as conn:
-        all_rules    = _get_recurring(conn)
-        pending = [
-            r for r in all_rules
-            if not r['auto_insert'] and _is_due(r, today)
-            and not _already_inserted(conn, r, today.year, today.month)
-        ]
+        all_rules = recurring.rules(conn)
+        pending   = recurring.pending(conn, today)
 
     wealth_groups = []
     if active_tab == 'patrimonio':

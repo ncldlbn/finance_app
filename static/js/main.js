@@ -120,6 +120,12 @@ function markInvalid(field) {
     field.addEventListener('input', clear, { once: true });
     field.addEventListener('change', clear, { once: true });
 }
+// Importi: un solo formato (come validators.parse_amount). Il controllo nel browser evita di perdere il modulo.
+document.querySelectorAll('input[inputmode="decimal"]').forEach(i => {
+    i.pattern = '\\s*[+\\-]?[0-9]+([.,][0-9]{1,2})?\\s*';
+    i.dataset.hint = 'solo cifre, virgola o punto per i decimali (al massimo due), senza separatore delle migliaia, es. 1234,56';
+});
+
 // Validazione del browser (campo obbligatorio, formato…): lo evidenzia e lo dice con un toast.
 let invalidFocused = false;
 document.addEventListener('invalid', e => {
@@ -129,7 +135,8 @@ document.addEventListener('invalid', e => {
     if (!invalidFocused) { invalidFocused = true; f.focus(); setTimeout(() => { invalidFocused = false; }, 0); }
     const label = f.closest('.form-group')?.querySelector('label')?.textContent?.trim();
     if (!document.querySelector('#toast-container .toast-error[data-validation]')) {
-        const t = showToast(label ? `Controlla il campo «${label}»: ${f.validationMessage}` : f.validationMessage, 'error');
+        const why = f.validity.patternMismatch && f.dataset.hint ? f.dataset.hint : f.validationMessage;
+        const t = showToast(label ? `Controlla il campo «${label}»: ${why}` : why, 'error');
         t.dataset.validation = '1';
     }
 }, true);

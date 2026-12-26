@@ -19,5 +19,7 @@ jobs:
         run: ruff check .
       - name: Isolamento tra utenti (controllo statico delle interrogazioni SQL)
         run: python scripts/check_scoping.py
+      - name: Calcoli (valori attesi fatti a mano)
+        run: python -m unittest discover -s tests
       - name: Prova di fumo (pagine, input malformati, migrazioni, utenti e demo)
         run: python scripts/smoke.py

@@ -30,6 +30,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 import demo_data
 import mailer
+import recurring
 from db import connect_raw, finance_db
 
 auth_bp = Blueprint('auth', __name__)
@@ -113,7 +114,29 @@ def require_login():
                 return jsonify(error=msg), 403
             flash(msg, 'warning')
             return redirect(_same_site_back())
+    if not g.user['is_demo']:
+        _catch_up_recurring()
     return None
+
+
+_caught_up = {}                                          # utente → giorno dell'ultimo recupero (per processo)
+
+
+def _catch_up_recurring():
+    """Alla prima richiesta di ogni giorno inserisce le spese ricorrenti automatiche rimaste indietro. Un problema qui
+    non deve impedire di usare l'app: si scrive nel log e si riprova alla richiesta successiva."""
+    today = date.today()
+    if _caught_up.get(g.user['id']) == today:
+        return
+    try:
+        with finance_db() as conn:
+            inserted = recurring.run_due(conn)
+    except Exception:
+        current_app.logger.exception('Spese ricorrenti non inserite (utente %s)', g.user['id'])
+        return
+    _caught_up[g.user['id']] = today
+    if inserted:
+        flash(f'Inserite automaticamente: {recurring.summary(inserted)}.', 'info')
 
 
 def refresh_demo_if_stale(conn, user_id):

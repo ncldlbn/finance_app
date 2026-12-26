@@ -35,6 +35,9 @@
                 </div>
                 <div class="prev-item-euro">€ {{ '%.2f'|format(i.euro) }}</div>
                 <div class="prev-item-actions">
+                    <button type="button" class="btn btn-neutral btn-sm js-edit-previsto" title="Modifica"
+                            data-action="{{ url_for('previste.edit', pid=i.id) }}" data-month="{{ c.ym }}" data-euro="{{ '%.2f'|format(i.euro) }}"
+                            data-description="{{ i.description }}" data-category="{{ i.category }}" data-due_date="{{ i.due_date }}"><span class="material-icons-round">edit</span></button>
                     <form method="POST" action="{{ url_for('previste.convert', pid=i.id) }}">
                         <input type="hidden" name="start" value="{{ start }}"><input type="hidden" name="n" value="{{ n }}">
                         <button type="submit" class="btn btn-neutral btn-sm" title="Converti in spesa"
@@ -67,15 +70,18 @@
 <div class="modal-overlay" id="modal-previsto">
     <div class="modal">
         <div class="modal-header">
-            <h3>Spesa prevista — <span id="prev-modal-month"></span></h3>
+            <h3 id="prev-modal-title"></h3>
             <button type="button" class="modal-close" data-close-modal title="Chiudi">
                 <span class="material-icons-round">close</span>
             </button>
         </div>
         <form method="POST" action="{{ url_for('previste.add') }}" id="form-previsto">
             <input type="hidden" name="start" value="{{ start }}"><input type="hidden" name="n" value="{{ n }}">
-            <input type="hidden" name="month">
             <div class="modal-body">
+                <div class="form-group">
+                    <label>Mese</label>
+                    <select name="month" class="form-control" required></select>
+                </div>
                 <div class="form-group">
                     <label>Importo (€)</label>
                     <input type="text" name="euro" class="form-control" inputmode="decimal" required>
@@ -104,7 +110,7 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline" data-close-modal>Annulla</button>
                 <button type="submit" class="btn btn-primary">
-                    <span class="material-icons-round">save</span>Aggiungi
+                    <span class="material-icons-round">save</span><span id="prev-modal-save"></span>
                 </button>
             </div>
         </form>
@@ -114,21 +120,38 @@
 
 {% block scripts %}
 <script>
-document.querySelectorAll('.prev-cell').forEach(cell => {
-    cell.addEventListener('click', e => {
-        // Clic su una spesa già presente o sui suoi pulsanti: non apre il modale.
-        if (e.target.closest('.prev-item')) return;
-        const form = document.getElementById('form-previsto');
-        form.reset();
-        form.month.value = cell.dataset.month;
-        // La scadenza, se indicata, deve cadere nel mese della cella.
-        form.due_date.min = cell.dataset.month + '-01';
-        const [y, m] = cell.dataset.month.split('-').map(Number);
-        form.due_date.max = cell.dataset.month + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
-        document.getElementById('prev-modal-month').textContent = cell.dataset.label;
-        openModal(document.getElementById('modal-previsto'));
-        form.euro.focus();
-    });
+// Un solo modale per aggiungere (clic sul mese) e modificare (matita) una spesa prevista.
+const formPrev = document.getElementById('form-previsto'), addUrl = formPrev.action;
+const MESI = {{ mesi|tojson }};
+const ymAdd = (ym, n) => { const [y, m] = ym.split('-').map(Number), i = y * 12 + m - 1 + n; return Math.floor(i / 12) + '-' + String(i % 12 + 1).padStart(2, '0'); };
+const ymLabel = ym => MESI[+ym.slice(5)] + ' ' + ym.slice(0, 4);
+
+// La scadenza, se indicata, deve cadere nel mese scelto.
+function limitDue() {
+    const ym = formPrev.month.value, [y, m] = ym.split('-').map(Number);
+    formPrev.due_date.min = ym + '-01';
+    formPrev.due_date.max = ym + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+}
+formPrev.month.addEventListener('change', () => {
+    limitDue();
+    if (formPrev.due_date.value.slice(0, 7) !== formPrev.month.value) formPrev.due_date.value = '';
 });
+
+function openPrevisto(month, item) {
+    formPrev.reset();
+    formPrev.action = item ? item.action : addUrl;
+    formPrev.month.replaceChildren(...Array.from({ length: 37 }, (_, i) => ymAdd(month, i - 12)).map(ym => new Option(ymLabel(ym), ym)));
+    formPrev.month.value = month;
+    limitDue();
+    if (item) ['euro', 'description', 'category', 'due_date'].forEach(k => { formPrev[k].value = item[k]; });
+    document.getElementById('prev-modal-title').textContent = item ? 'Modifica spesa prevista' : 'Nuova spesa prevista';
+    document.getElementById('prev-modal-save').textContent = item ? 'Salva modifiche' : 'Aggiungi';
+    openModal(document.getElementById('modal-previsto'));
+    formPrev.euro.focus();
+}
+document.querySelectorAll('.js-edit-previsto').forEach(btn => btn.addEventListener('click', () => openPrevisto(btn.dataset.month, btn.dataset)));
+document.querySelectorAll('.prev-cell').forEach(cell => cell.addEventListener('click', e => {
+    if (!e.target.closest('.prev-item')) openPrevisto(cell.dataset.month);      // non su una spesa già presente
+}));
 </script>
 {% endblock %}
