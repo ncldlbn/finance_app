@@ -10,7 +10,7 @@ due versioni non coincidono l'app si ferma con un messaggio, invece di lavorare 
 """
 import os
 
-SQLITE_LEVEL = 9          # schema_pg.sql + le migrazioni qui sotto comprendono le migrazioni SQLite fino a questa
+SQLITE_LEVEL = 10          # schema_pg.sql + le migrazioni qui sotto comprendono le migrazioni SQLite fino a questa
 LOCK_ID = 727274          # pg_advisory_lock: più processi non applicano le migrazioni insieme
 
 # Tabelle con dati personali dello schema di partenza: chiave esterna verso users e Row-Level Security (migrazioni 2 e 3).
@@ -153,12 +153,32 @@ ALTER TABLE recurring_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY recurring_runs_own ON recurring_runs USING (user_id = current_uid()) WITH CHECK (user_id = current_uid());
 """
 
+M6_SESSIONI = """
+-- Migrazione SQLite 010: sessioni revocabili e inviti (solo impronte SHA-256). Come users e auth_tokens non hanno
+-- Row-Level Security: si leggono prima di sapere chi è l'utente.
+CREATE TABLE sessions (
+    token_hash text PRIMARY KEY,
+    user_id    integer NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created    double precision NOT NULL,
+    last_seen  double precision NOT NULL
+);
+CREATE INDEX idx_sessions_user ON sessions(user_id);
+CREATE TABLE invites (
+    code_hash text PRIMARY KEY,
+    note      text NOT NULL DEFAULT '',
+    created   double precision NOT NULL,
+    expires   double precision NOT NULL,
+    used_by   text NOT NULL DEFAULT ''
+);
+"""
+
 MIGRATIONS = [
     (1, 'tipi: date e importi', M1_TIPI),
     (2, 'vincoli: chiavi esterne e valori ammessi', M2_VINCOLI),
     (3, 'row-level security sulle tabelle personali', M3_RLS),
     (4, 'email degli utenti e codici monouso', M4_EMAIL),
     (5, 'registro delle spese ricorrenti', M5_RICORRENTI),
+    (6, 'sessioni e inviti', M6_SESSIONI),
 ]
 LATEST = MIGRATIONS[-1][0]
 SCHEMA_PG = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'schema_pg.sql')

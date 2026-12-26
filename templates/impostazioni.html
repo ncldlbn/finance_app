@@ -133,7 +133,7 @@
         </span>
         <form method="GET" action="{{ url_for('impostazioni.index') }}" style="margin:0">
             <input type="hidden" name="tab" value="budget">
-            <select name="anno" class="bar-field" onchange="this.form.submit()" title="Anno del budget">
+            <select name="anno" class="bar-field" data-autosubmit title="Anno del budget">
                 {% for y in budget_years %}<option value="{{ y }}" {% if y == budget_year %}selected{% endif %}>{{ y }}</option>{% endfor %}
             </select>
         </form>
@@ -392,6 +392,22 @@
     </form>
 </div>
 
+<div class="set-section">
+    <div class="set-title">
+        <span class="material-icons-round" style="font-size:1rem;color:var(--accent)">devices</span>Dispositivi collegati
+    </div>
+    <p class="text-muted" style="font-size:0.8rem;margin-bottom:14px">
+        {% if n_sessions > 1 %}Oltre a questo, l'account è aperto su <b>{{ n_sessions - 1 }}</b> {{ 'altro dispositivo o browser' if n_sessions == 2 else 'altri dispositivi o browser' }}.
+        {% else %}L'account è aperto solo qui.{% endif %}
+        Un accesso scade da solo dopo 30 giorni senza visite. <a href="{{ url_for('pagine.privacy') }}">Informativa sulla privacy</a>
+    </p>
+    {% if n_sessions > 1 %}
+    <form method="POST" action="{{ url_for('impostazioni.close_sessions') }}">
+        <button type="submit" class="btn btn-outline"><span class="material-icons-round">logout</span>Esci dagli altri dispositivi</button>
+    </form>
+    {% endif %}
+</div>
+
 <div class="set-section danger-zone">
     <div class="set-title" style="color:var(--danger)">
         <span class="material-icons-round" style="font-size:1rem">warning</span>Elimina account
@@ -399,7 +415,7 @@
     <div class="danger-warning">
         <b>Questa azione è definitiva e non si può annullare.</b>
         Verranno cancellati per sempre l'account <b>{{ current_user.username }}</b> e <b>tutti i suoi dati</b>:
-        spese, entrate, categorie, spese ricorrenti e previste, budget e patrimonio. Nessuno, nemmeno io, potrà recuperarli.
+        spese, entrate, categorie, spese ricorrenti e previste, budget e patrimonio. Dalle copie di sicurezza spariscono qualche settimana dopo, quando vengono sostituite.
     </div>
     <p class="text-muted" style="font-size:0.8rem;margin:12px 0">
         Prima di procedere conviene <a href="{{ url_for('impostazioni.index', tab='dati') }}" style="color:var(--accent)">scaricare una copia dei dati</a>.
@@ -430,7 +446,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 {% if tab == 'tema' %}
 (() => {
     const box = document.getElementById('theme-choices');

@@ -8,9 +8,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='favicon-32.png') }}">
     <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='favicon-192.png') }}">
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png') }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Material+Icons+Round" rel="stylesheet">
+    <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ url_for('static', filename='vendor/material-icons-round.woff2') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v=asset_v) }}">
     {% include '_theme_boot.html' %}
     {% block head %}{% endblock %}
@@ -75,10 +73,10 @@
         </div>
     </main>
 </div>
-<script>
+<script nonce="{{ csp_nonce() }}">
 window.PALETTE = document.documentElement.getAttribute('data-theme') === 'light' ? {{ PALETTE_LIGHT | tojson }} : {{ PALETTE | tojson }};
 </script>
-{# Plotly (3,5 MB) solo nelle pagine con grafici, in fondo alla pagina: non blocca la prima visualizzazione #}
+{# Plotly (1 MB) solo nelle pagine con grafici, in fondo alla pagina: non blocca la prima visualizzazione #}
 {% block plotly %}{% endblock %}
 {% with messages = get_flashed_messages(with_categories=true) %}{% if messages %}
 <script type="application/json" id="flash-data">{{ messages|tojson }}</script>

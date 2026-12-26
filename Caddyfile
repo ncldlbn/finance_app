@@ -1,0 +1,21 @@
+# Proxy HTTPS davanti all'app: Caddy ottiene e rinnova da solo il certificato per $DOMAIN.
+# Non tiene un registro delle visite: gli indirizzi dei link di recupero e di invito contengono codici.
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+	}
+}
+
+{$DOMAIN} {
+	request_body {
+		max_size 4MB
+	}
+	# X-Forwarded-For lo riscrive Caddy con l'indirizzo vero: quello mandato dal client viene scartato.
+	reverse_proxy 127.0.0.1:{$APP_PORT:8000}
+	header -Server
+}

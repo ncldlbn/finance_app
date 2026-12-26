@@ -11,14 +11,37 @@
 #           dell'app ed esce. L'app parte solo se le migrazioni sono andate a buon fine.
 #   app     gunicorn, utente di sistema non root; si collega con l'utente del database «bilancio_app», senza
 #           privilegi e soggetto alla Row-Level Security (non conosce la password del proprietario).
-#           Ascolta solo su 127.0.0.1:${APP_PORT}: davanti va un proxy con HTTPS (es. Caddy o nginx).
+#           Ascolta solo su 127.0.0.1:${APP_PORT}: davanti va un proxy con HTTPS.
+#   caddy   (profilo prod) proxy HTTPS con certificato automatico per ${DOMAIN}, porte 80 e 443.
 #   backup  pg_dump ogni ${BACKUP_EVERY} secondi in ./backups, tiene le ultime ${BACKUP_KEEP} copie.
-#   recurring  ogni ora inserisce le spese ricorrenti automatiche dovute (scripts/run_recurring.py).
+#   offsite (profilo offsite) ogni giorno copia l'ultimo backup, cifrato, fuori dal server (restic).
+#   recurring  ogni ora inserisce le spese ricorrenti automatiche dovute e fa pulizia (scripts/run_recurring.py).
 #   mailpit solo con --profile dev: cattura le email dell'app (http://127.0.0.1:8025).
+#
+# Sul server basta COMPOSE_PROFILES=prod,offsite nel file .env. Installazione passo per passo: docs/SERVER.md.
+#
+# Reti: «interna» non ha uscita verso Internet (database, backup, ricorrenti); l'app sta anche su «esterna» per la porta
+# locale e per spedire le email.
+
+x-log: &log                      # i registri dei container non riempiono il disco
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-chiuso: &chiuso                # container in sola lettura e senza privilegi
+  read_only: true
+  tmpfs: ["/tmp:mode=1777,size=64m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  logging: *log
+
 services:
   db:
     image: postgres:16-alpine
     restart: unless-stopped
+    networks: [interna]
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
     environment:
       POSTGRES_DB: bilancio
       POSTGRES_USER: bilancio
@@ -32,7 +55,9 @@ services:
       retries: 10
 
   migrate:
+    <<: *chiuso
     build: .
+    networks: [interna]
     command: ["python", "scripts/migrate_pg.py"]
     depends_on:
       db:
@@ -44,7 +69,16 @@ services:
     restart: "no"
 
   app:
+    <<: *chiuso
     build: .
+    networks: [interna, esterna]
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/salute', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
     depends_on:
       db:
@@ -55,7 +89,14 @@ services:
       DATABASE_URL: postgresql://bilancio_app:${APP_DB_PASSWORD}@db:5432/bilancio
       SECRET_KEY: ${SECRET_KEY:?imposta SECRET_KEY nel file .env}
       TZ: ${TZ:-Europe/Rome}
-      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-1}
+      LOG_DIR: /tmp/logs
+      REGISTRATION_OPEN: ${REGISTRATION_OPEN:-invite}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-1}
+      PRIVACY_OWNER: ${PRIVACY_OWNER:-}
+      PRIVACY_EMAIL: ${PRIVACY_EMAIL:-}
+      PRIVACY_HOSTING: ${PRIVACY_HOSTING:-}
+      PRIVACY_MAIL_PROVIDER: ${PRIVACY_MAIL_PROVIDER:-}
+      PRIVACY_BACKUP_DAYS: ${PRIVACY_BACKUP_DAYS:-60}
       COOKIE_SECURE: ${COOKIE_SECURE:-1}
       APP_PASSWORD_HASH: ${APP_PASSWORD_HASH:-}
       APP_USERNAME: ${APP_USERNAME:-}
@@ -75,7 +116,9 @@ services:
 
   # Spese ricorrenti automatiche: un controllo ogni ora, così entrano nel giorno indicato anche se nessuno apre l'app.
   recurring:
+    <<: *chiuso
     build: .
+    networks: [interna]
     command: ["sh", "-c", "while true; do python scripts/run_recurring.py; sleep 3600; done"]
     init: true
     restart: unless-stopped
@@ -85,13 +128,40 @@ services:
     environment:
       DATABASE_URL: postgresql://bilancio_app:${APP_DB_PASSWORD}@db:5432/bilancio
       TZ: ${TZ:-Europe/Rome}
+      LOG_DIR: /tmp/logs
+
+  # Proxy HTTPS. Usa la rete del server (non una rete Docker): così vede l'indirizzo vero di chi si collega, anche in
+  # IPv6, e le regole del firewall ufw valgono per le sue porte (quelle pubblicate da Docker le scavalcano).
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["prod"]
+    restart: unless-stopped
+    network_mode: host
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN:-}
+      APP_PORT: ${APP_PORT:-8000}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
 
   backup:
     image: postgres:16-alpine
     restart: unless-stopped
+    networks: [interna]
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
     depends_on:
       db:
         condition: service_healthy
+      migrate:                                  # altrimenti la prima copia sarebbe di un database ancora vuoto
+        condition: service_completed_successfully
     environment:
       PGHOST: db
       PGUSER: bilancio
@@ -104,14 +174,47 @@ services:
       - ./scripts/backup_pg.sh:/backup_pg.sh:ro
     entrypoint: ["/bin/sh", "/backup_pg.sh"]
 
+  # Copia fuori dal server, cifrata PRIMA di partire: chi ospita l'archivio non può leggerla. Senza RESTIC_PASSWORD le
+  # copie non si aprono più: va conservata anche altrove (gestore di password).
+  offsite:
+    image: restic/restic:0.18.1
+    profiles: ["offsite"]
+    restart: unless-stopped
+    init: true
+    networks: [esterna]
+    depends_on: [backup]
+    environment:
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      AWS_ACCESS_KEY_ID: ${OFFSITE_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${OFFSITE_KEY_SECRET:-}
+      RESTIC_CACHE_DIR: /cache
+      OFFSITE_PING_URL: ${OFFSITE_PING_URL:-}
+    volumes:
+      - ./backups:/backups:ro
+      - ./scripts/offsite.sh:/offsite.sh:ro
+      - restic_cache:/cache
+    entrypoint: ["/bin/sh", "/offsite.sh"]
+    security_opt: ["no-new-privileges:true"]
+    logging: *log
+
   # Solo per lo sviluppo (docker compose --profile dev up): raccoglie le email invece di spedirle e le mostra
   # su http://127.0.0.1:8025. Nel file .env: SMTP_HOST=mailpit, SMTP_PORT=1025, SMTP_SECURITY=none.
   mailpit:
     image: axllent/mailpit:v1.21
     profiles: ["dev"]
+    networks: [esterna]
     restart: unless-stopped
     ports:
       - "127.0.0.1:8025:8025"
 
+networks:
+  interna:
+    internal: true
+  esterna:
+
 volumes:
   pgdata:
+  caddy_data:
+  caddy_config:
+  restic_cache:

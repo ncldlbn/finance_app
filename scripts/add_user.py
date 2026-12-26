@@ -57,6 +57,7 @@ def main():
             conn.execute('UPDATE users SET password_hash=? WHERE id=?', (h, row[0]))
             if email:
                 conn.execute('UPDATE users SET email=?, email_verified=1 WHERE id=?', (email, row[0]))
+            conn.execute('DELETE FROM sessions WHERE user_id=?', (row[0],))
             print(f"Password di «{username}» aggiornata: le sue sessioni aperte non valgono più.")
             return
         uid = conn.execute('INSERT INTO users (username, password_hash, is_demo, email, email_verified) '

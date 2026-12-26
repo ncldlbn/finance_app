@@ -2,8 +2,8 @@
 {% block title %}Patrimonio — Finance Tracker{% endblock %}
 
 {% block plotly %}
-<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
-<script src="https://cdn.plot.ly/plotly-locale-it-2.32.0.js"></script>
+<script src="{{ url_for('static', filename='vendor/plotly-basic-2.32.0.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/plotly-locale-it-2.32.0.js') }}"></script>
 {% endblock %}
 
 {% block page_bar %}
@@ -14,7 +14,7 @@
         <button type="button" class="period-btn comp-pill {% if g.counts %}active{% endif %}" data-key="{{ g.key }}"
                 title="{{ g.label }}{{ ' (conta nel totale)' if g.counts else ' (non conta nel totale)' }}"><span class="pill-dot"></span>{{ g.label }}</button>
         {% endfor %}
-        <button type="button" class="period-btn" onclick="resetCompToggles()" title="Mostra i gruppi che contano nel totale"><span class="material-icons-round">restart_alt</span></button>
+        <button type="button" class="period-btn" id="comp-reset" title="Mostra i gruppi che contano nel totale"><span class="material-icons-round">restart_alt</span></button>
     </div>
     {% endif %}
     <a class="period-btn bar-link" href="{{ url_for('impostazioni.index', tab='patrimonio') }}" title="Nomi dei conti, quali mostrare e cosa conta nel totale"><span class="material-icons-round">tune</span>Personalizza</a>
@@ -147,9 +147,9 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 {% if rows %}
-const raw = {{ chart_data|safe }};
+const raw = {{ chart_data|tojson }};
 const _PL = PALETTE.plot;
 
 function hexAlpha(hex, a) {
@@ -235,6 +235,7 @@ function renderChart() {
     }, { responsive: true, displayModeBar: false, scrollZoom: false, locale: 'it' });
 }
 
+document.getElementById('comp-reset').addEventListener('click', resetCompToggles);
 function resetCompToggles() {
     document.querySelectorAll('.comp-pill').forEach(b => b.classList.toggle('active', COMP_DEFS.find(c => c.key === b.dataset.key).counts));
     renderChart();

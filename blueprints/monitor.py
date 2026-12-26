@@ -1,6 +1,6 @@
 """Pagina Tabella (route /monitor): heatmap mesi × categorie con totali laterali."""
 from flask import Blueprint, render_template
-import json, sys, os
+import sys, os
 from datetime import datetime
 from collections import defaultdict
 
@@ -58,14 +58,14 @@ def _heatmap_data(conn, today, all_years):
         if m == 0:
             y, m = y - 1, 12
 
-    return {'heat_json': json.dumps({
+    return {'heat': {
         'cols': cols, 'months': months, 'current_year': today.year,
         'amt': {ym: {c: round(v, 2) for c, v in d.items()} for ym, d in amt.items()},
         'inc': inc, 'exp': expenses,
         'hid': {ym: {t: round(v, 2) for t, v in d.items()} for ym, d in hid.items()},
         'rgb': {'essential': '44,89,162', 'extra': '132,86,193',
                 'income': '41,147,136', 'saving': '194,145,63', 'deficit': '196,80,80'},
-    })}
+    }}
 
 
 @monitor_bp.route('/monitor')

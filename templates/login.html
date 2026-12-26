@@ -17,5 +17,6 @@
 <p class="auth-links">
     <a href="{{ url_for('auth.forgot') }}">Password dimenticata?</a>
     {% if registration_open %}<span>·</span><a href="{{ url_for('auth.register') }}">Crea un account</a>{% endif %}
+    <span>·</span><a href="{{ url_for('pagine.privacy') }}">Privacy</a>
 </p>
 {% endblock %}

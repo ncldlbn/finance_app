@@ -1,0 +1,59 @@
+{% extends "auth_base.html" %}
+{% block title %}Informativa sulla privacy{% endblock %}
+{% block card_class %}legal-card{% endblock %}
+{% block card %}
+<article class="legal">
+<h1>Informativa sulla privacy</h1>
+<p>Finance Tracker è un'app per tenere i conti personali, messa a disposizione gratuitamente a una cerchia di persone
+invitate. Qui trovi quali dati conserva, dove stanno e come puoi riprenderteli o cancellarli.</p>
+
+<h2>Chi tratta i dati</h2>
+<p>Il titolare è {% if owner %}<b>{{ owner }}</b>{% else %}chi gestisce questo sito{% endif %}.
+{% if contact %}Per qualsiasi richiesta scrivi a <a href="mailto:{{ contact }}">{{ contact }}</a>.{% else %}Per qualsiasi richiesta scrivi alla persona che ti ha invitato.{% endif %}</p>
+
+<h2>Quali dati</h2>
+<ul>
+    <li><b>Account</b>: nome utente, email, tema scelto. La password non viene conservata: ne resta solo un'impronta (hash).</li>
+    <li><b>Ciò che inserisci</b>: spese, entrate, categorie, budget, patrimonio, spese ricorrenti e previste. Evita di
+    scrivere nelle descrizioni dati delicati (per esempio sulla salute) o dati di altre persone.</li>
+    <li><b>Dati tecnici</b>: gli indirizzi IP servono a limitare i tentativi di accesso e di registrazione; dopo 15 minuti
+    non servono più e si cancellano al più tardi con la pulizia giornaliera. Il registro degli errori può contenere il nome
+    utente e la pagina visitata.</li>
+</ul>
+
+<h2>Perché</h2>
+<p>Solo per farti usare l'app che hai chiesto di usare (art. 6.1.b del GDPR) e per tenerla sicura (legittimo interesse,
+art. 6.1.f). Niente pubblicità, statistiche di navigazione, profilazione o vendita di dati.</p>
+
+<h2>Chi può vederli</h2>
+<ul>
+    <li>Gli altri utenti <b>no</b>: ognuno vede solo i propri dati.</li>
+    <li><b>Chi amministra il server può tecnicamente accedere al database</b>, dove i dati non sono cifrati nei suoi confronti.
+    Si impegna a farlo solo per manutenzione o su tua richiesta. Se questo non ti va bene, non usare l'app.</li>
+    <li>Fornitori: {{ hosting or 'chi ospita il server e le copie di sicurezza (queste ultime sono cifrate)' }};
+    {{ mail_provider or 'il servizio che spedisce le email' }}, che riceve il tuo indirizzo email, il nome utente e il testo dei messaggi
+    (conferma dell'indirizzo, recupero della password).</li>
+</ul>
+<p>Caratteri, icone e grafici sono serviti da questo sito: il browser non contatta terzi.</p>
+
+<h2>Cookie</h2>
+<p>Un solo cookie, tecnico, per restare collegati. Scade dopo {{ session_days }} giorni senza visite. Il browser ricorda inoltre
+il tema chiaro o scuro. Non serve un consenso.</p>
+
+<h2>Per quanto tempo</h2>
+<ul>
+    <li>I tuoi dati restano finché tieni l'account. Quando lo elimini spariscono subito dal database, e dalle copie di
+    sicurezza entro circa {{ backup_days }} giorni.</li>
+    <li>Un account con l'email mai confermata viene eliminato dopo {{ unverified_days }} giorni.</li>
+</ul>
+
+<h2>I tuoi diritti</h2>
+<p>Puoi fare da solo quasi tutto: correggere i dati, scaricarli in CSV (Elenco e Impostazioni › Dati), cambiare email, eliminare
+l'account (Impostazioni › Account). Puoi anche chiedere accesso, rettifica, cancellazione, limitazione, portabilità o opporti
+scrivendo al contatto qui sopra, e fare reclamo al <b>Garante per la protezione dei dati personali</b> (garanteprivacy.it).</p>
+
+<p class="legal-note">L'app è un aiuto per tenere i conti, non una consulenza finanziaria. Tieni una copia dei dati a cui tieni:
+puoi scaricarli quando vuoi.</p>
+</article>
+<p class="auth-links"><a href="{{ url_for('dashboard.index') }}">Torna all'app</a></p>
+{% endblock %}

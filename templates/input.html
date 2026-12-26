@@ -308,7 +308,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 // Spese e regole ricorrenti: il tipo (Necessità / Extra) filtra le categorie mostrate.
 document.querySelectorAll('[data-type-form]').forEach(form => {
     const sel = form.querySelector('[data-category-select]');

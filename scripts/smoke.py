@@ -32,7 +32,8 @@ def check(cond, msg):
 
 
 def make_app(db_path):
-    os.environ.update(FINANCE_DB=db_path, FINANCE_LOCAL='1', LOG_DIR=os.path.join(os.path.dirname(db_path), 'logs'))
+    os.environ.update(FINANCE_DB=db_path, FINANCE_LOCAL='1', LOG_DIR=os.path.join(os.path.dirname(db_path), 'logs'),
+                      REGISTRATION_OPEN='1')
     for mod in [m for m in sys.modules if m in ('app', 'db', 'config', 'migrations') or m.startswith('blueprints')]:
         del sys.modules[mod]                       # ricarica con il nuovo FINANCE_DB
     from app import create_app
@@ -294,7 +295,7 @@ def email_section():
     body_unknown = app.test_client().post('/password-dimenticata', data={'ident': 'nessuno@example.com'}, headers=HDR).get_data(as_text=True)
     body_known = app.test_client().post('/password-dimenticata', data={'ident': 'carla'}, headers=HDR).get_data(as_text=True)
     check(len(mailer.OUTBOX) == n + 1, 'email di recupero solo per l\'account esistente')
-    strip = lambda b: _re.sub(r'\s+', ' ', b)
+    strip = lambda b: _re.sub(r'nonce="[^"]*"', '', _re.sub(r'\s+', ' ', b))
     check(strip(body_unknown) == strip(body_known), 'la risposta non rivela se l\'account esiste')
     reset = path_of(link_of(mailer.OUTBOX[-1]))
     check(app.test_client().get(reset).status_code == 200, 'pagina della nuova password')

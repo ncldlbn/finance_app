@@ -1,4 +1,5 @@
-# In più per la versione Docker / PostgreSQL (oltre a requirements.txt)
-psycopg[binary]>=3.2
-psycopg-pool>=3.2
-gunicorn>=22.0
+# In più per la versione Docker / PostgreSQL (oltre a requirements.txt). L'immagine installa requirements.lock, che
+# contiene anche le dipendenze indirette e le impronte dei pacchetti: dopo una modifica rigenerarlo (vedi docs/SERVER.md).
+psycopg[binary]==3.3.11
+psycopg-pool==3.3.4
+gunicorn==27.0.1

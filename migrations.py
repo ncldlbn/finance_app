@@ -277,6 +277,23 @@ def m_009_registro_ricorrenti(conn):
                 break
 
 
+def m_010_sessioni_inviti(conn):
+    """Sessioni sul server (revocabili: uscire o cambiare password le cancella) e inviti per registrarsi. Di entrambi si
+    salva solo l'impronta SHA-256. Le sessioni aperte prima di questa versione non valgono più: si rifà l'accesso."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        created REAL NOT NULL,
+        last_seen REAL NOT NULL)""")
+    conn.execute('CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)')
+    conn.execute("""CREATE TABLE IF NOT EXISTS invites (
+        code_hash TEXT PRIMARY KEY,
+        note TEXT NOT NULL DEFAULT '',
+        created REAL NOT NULL,
+        expires REAL NOT NULL,
+        used_by TEXT NOT NULL DEFAULT '')""")
+
+
 MIGRATIONS = [
     (1, 'baseline', m_001_baseline),
     (2, 'budgets_per_year', m_002_budgets_per_year),
@@ -287,6 +304,7 @@ MIGRATIONS = [
     (7, 'ordine_categorie_tema', m_007_ordine_categorie_tema),
     (8, 'email_e_codici', m_008_email_e_codici),
     (9, 'registro_ricorrenti', m_009_registro_ricorrenti),
+    (10, 'sessioni_inviti', m_010_sessioni_inviti),
 ]
 LATEST = MIGRATIONS[-1][0]
 

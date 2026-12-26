@@ -21,7 +21,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 TABLES = ['users', 'category', 'expenses', 'incomes', 'budgets', 'planned_expenses', 'recurring_expenses', 'recurring_runs',
-          'wealth_slots', 'wealth_group_settings', 'wealth_values', 'patrimonio', 'settings', 'login_attempts', 'auth_tokens']
+          'wealth_slots', 'wealth_group_settings', 'wealth_values', 'patrimonio', 'settings', 'login_attempts', 'auth_tokens',
+          'sessions', 'invites']
 PERSONAL = ['category', 'expenses', 'incomes', 'budgets', 'planned_expenses', 'recurring_expenses', 'recurring_runs',
             'wealth_slots', 'wealth_group_settings', 'wealth_values', 'patrimonio']
 SEQUENCES = ('users', 'category', 'expenses', 'incomes', 'planned_expenses', 'recurring_expenses', 'patrimonio', 'auth_tokens')

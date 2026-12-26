@@ -1,5 +1,4 @@
 """Pagina Patrimonio: tabella e grafico dei posti che l'utente ha reso visibili (vedi wealth.py)."""
-import json
 import sys
 import os
 
@@ -44,11 +43,11 @@ def index():
 
     # Grafico: un'area per gruppo mostrato (le passività sotto lo zero), in ordine cronologico.
     asc = list(reversed(rows))
-    chart_data = json.dumps({
+    chart_data = {
         'labels': [f"{r['anno']}-{r['mese']:02d}" for r in asc],
         'groups': [dict(key=g['key'], label=g['label'], color=_color(g), sign=g['sign'], counts=g['counts'],
                         values=[round(r['sums'][g['key']], 2) for r in asc]) for g in shown_groups],
-    })
+    }
 
     # Campi del modulo di modifica: i posti visibili più quelli nascosti che hanno almeno un valore.
     used = {code for r in rows for code in r['vals']}

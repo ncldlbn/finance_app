@@ -1,10 +1,11 @@
 """Accesso multiutente: nome utente + password, uno per persona.
 
   - Gli utenti stanno nella tabella `users` (hash della password, mai la password). Si creano dalla pagina
-    /registrati (spegnibile con REGISTRATION_OPEN=0) oppure con `scripts/add_user.py`.
-  - Tutte le pagine richiedono la sessione, tranne /login e i file statici. La sessione è un cookie firmato,
-    persistente (1 anno, rinnovato a ogni visita). Contiene l'id utente e un'impronta dell'hash della password:
-    cambiando password le sessioni di quell'utente smettono di valere.
+    /registrati (su invito, aperta o spenta: REGISTRATION_OPEN) oppure con `scripts/add_user.py`.
+  - Tutte le pagine richiedono la sessione, tranne quelle in PUBLIC_ENDPOINTS. La sessione è un cookie firmato più una riga
+    nella tabella `sessions`: uscire la cancella, quindi un cookie copiato non vale più; scade dopo 30 giorni senza
+    visite. Contiene anche un'impronta dell'hash della password: cambiandola, le altre sessioni decadono.
+  - Registrazione su invito (predefinita): serve un codice creato con scripts/invite.py, valido una volta.
   - `g.user` è l'utente della richiesta; `db.finance_db()` ne fa l'ambito di ogni interrogazione (`current_uid()`).
   - Account demo (`is_demo`): dati fittizi, che si rigenerano una volta al giorno, e SOLA LETTURA.
   - Protezione dei moduli: ogni richiesta che modifica dati deve arrivare da questo stesso sito (controllo di
@@ -18,6 +19,7 @@
 """
 import hashlib
 import hmac
+import ipaddress
 import re
 import secrets
 import time
@@ -28,6 +30,7 @@ from flask import (Blueprint, current_app, flash, g, jsonify, redirect, render_t
                    url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import accounts
 import demo_data
 import mailer
 import recurring
@@ -38,7 +41,8 @@ auth_bp = Blueprint('auth', __name__)
 MAX_FAILS = 5
 WINDOW = 15 * 60  # secondi
 SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
-PUBLIC_ENDPOINTS = ('auth.login', 'auth.register', 'auth.forgot', 'auth.reset_password', 'auth.verify_email', 'static')
+PUBLIC_ENDPOINTS = ('auth.login', 'auth.register', 'auth.forgot', 'auth.reset_password', 'auth.verify_email',
+                    'pagine.privacy', 'pagine.health', 'static')
 # Le sole pagine di chi non ha ancora verificato l'email.
 VERIFY_ALLOWED = ('auth.logout', 'auth.verify_pending', 'auth.resend_verification', 'impostazioni.change_email')
 _DUMMY_HASH = generate_password_hash('password-finta-per-tempi-costanti')   # per non rivelare se un utente esiste
@@ -49,9 +53,33 @@ def fingerprint(password_hash):
 
 
 def _client_ip():
-    # Dietro il proxy l'indirizzo reale arriva in X-Forwarded-For.
-    forwarded = request.headers.get('X-Forwarded-For', '')
-    return (forwarded.split(',')[0].strip() if forwarded else request.remote_addr) or '?'
+    """Indirizzo del client (dietro il proxy lo ricava ProxyFix, vedi app.py). Di un IPv6 conta la rete /64: chi ne ha una
+    dispone di miliardi di indirizzi e aggirerebbe i limiti."""
+    try:
+        ip = ipaddress.ip_address(request.remote_addr or '')
+    except ValueError:
+        return '?'
+    return str(ipaddress.ip_network(f'{ip}/64', strict=False)) if ip.version == 6 else str(ip)
+
+
+def _sid_hash():
+    return hashlib.sha256(str(session.get('sid') or '').encode()).hexdigest()
+
+
+def open_session(conn, uid, password_hash):
+    """Apre una sessione per l'utente su questo browser. Fa commit."""
+    sid, now = secrets.token_urlsafe(32), time.time()
+    conn.execute('INSERT INTO sessions (token_hash, user_id, created, last_seen) VALUES (?,?,?,?)',
+                 (hashlib.sha256(sid.encode()).hexdigest(), uid, now, now))
+    conn.commit()
+    session.clear()
+    session['uid'], session['fp'], session['sid'] = uid, fingerprint(password_hash), sid
+    session.permanent = True
+
+
+def close_other_sessions(conn, uid):
+    """Chiude le sessioni dell'utente sugli altri dispositivi (non questa). Ritorna quante."""
+    return conn.execute('DELETE FROM sessions WHERE user_id=? AND token_hash != ?', (uid, _sid_hash())).rowcount
 
 
 def _safe_next(target):
@@ -71,8 +99,12 @@ def _load_user():
     uid, fp = session.get('uid'), session.get('fp')
     if uid:
         with connect_raw() as conn:
-            row = conn.execute('SELECT id, username, is_demo, password_hash, theme, email, email_verified FROM users WHERE id=?',
-                               (uid,)).fetchone()
+            now, sid = time.time(), _sid_hash()
+            row = conn.execute('SELECT u.id, u.username, u.is_demo, u.password_hash, u.theme, u.email, u.email_verified, s.last_seen '
+                               'FROM users u JOIN sessions s ON s.user_id=u.id WHERE u.id=? AND s.token_hash=? AND s.last_seen > ?',
+                               (uid, sid, now - accounts.SESSION_DAYS * 86400)).fetchone()
+            if row and now - row[7] > 3600:                   # basta aggiornarla ogni ora
+                conn.execute('UPDATE sessions SET last_seen=? WHERE token_hash=?', (now, sid))
         if row and hmac.compare_digest(str(fp or ''), fingerprint(row[3])):
             return {'id': row[0], 'username': row[1], 'is_demo': bool(row[2]), 'theme': row[4],
                     'email': row[5], 'email_verified': bool(row[6])}
@@ -174,9 +206,7 @@ def login():
                 if row[2]:                                  # dati del demo: connessione dell'utente demo
                     with finance_db(user_id=row[0]) as demo_conn:   # (con PostgreSQL la Row-Level Security lo esige)
                         refresh_demo_if_stale(demo_conn, row[0])
-                session.clear()
-                session['uid'], session['fp'] = row[0], fingerprint(row[1])
-                session.permanent = True
+                open_session(conn, row[0], row[1])
                 return redirect(_safe_next(request.args.get('next')))
             conn.executemany('INSERT INTO login_attempts (ip, ts) VALUES (?, ?)', [(k, now) for k in keys])
             conn.commit()
@@ -187,6 +217,9 @@ def login():
 
 @auth_bp.route('/logout')
 def logout():
+    with finance_db(user_id=0) as conn:
+        conn.execute('DELETE FROM sessions WHERE token_hash=?', (_sid_hash(),))
+        conn.commit()
     session.clear()
     return redirect(url_for('auth.login'))
 
@@ -207,7 +240,7 @@ def mail_ready():
 
 
 def registration_open():
-    return (current_app.config.get('REGISTRATION_OPEN', True) and not current_app.config['LOCAL_NO_LOGIN']
+    return (current_app.config['REGISTRATION'] in ('1', 'invite') and not current_app.config['LOCAL_NO_LOGIN']
             and mail_ready())                            # senza email non si può verificare l'indirizzo
 
 
@@ -291,6 +324,9 @@ def register():
     if request.method == 'GET' and _load_user():
         return redirect(url_for('dashboard.index'))
 
+    invite_only = current_app.config['REGISTRATION'] == 'invite'
+    invite = (request.form.get('invito') or request.args.get('invito') or '').strip()[:100]
+    page = lambda **kw: render_template('register.html', invite_only=invite_only, invito=invite, **kw)
     error, username, email_raw = None, '', ''
     if request.method == 'POST':
         if not _origin_ok():
@@ -301,13 +337,17 @@ def register():
         email = normalize_email(email_raw)
         pw, pw2 = request.form.get('password', ''), request.form.get('password2', '')
         key, now = 'reg:' + _client_ip(), time.time()
+        accounts.cleanup()                               # libera nomi ed email di account mai verificati
         with finance_db(user_id=0) as conn:
             conn.execute('DELETE FROM login_attempts WHERE ts < ?', (now - WINDOW,))
             if conn.execute('SELECT COUNT(*) FROM login_attempts WHERE ip=?', (key,)).fetchone()[0] >= MAX_SIGNUPS:
                 conn.commit()
-                return render_template('register.html', error='Troppe registrazioni da questo indirizzo. Riprova tra qualche minuto.',
-                                       username=username, email=email_raw), 429
-            if not USERNAME_RE.match(username):
+                return page(error='Troppe registrazioni da questo indirizzo. Riprova tra qualche minuto.',
+                            username=username, email=email_raw), 429
+            # L'invito si controlla per primo: senza, non si può scoprire quali nomi o email sono registrati.
+            if invite_only and not accounts.invite_valid(conn, invite):
+                error = "L'invito non è valido, è scaduto o è già stato usato: chiedine uno nuovo."
+            elif not USERNAME_RE.match(username):
                 error = 'Il nome utente deve avere 3-40 caratteri: lettere, numeri, punto, trattino o trattino basso.'
             elif not email:
                 error = 'Indirizzo email non valido.'
@@ -320,6 +360,8 @@ def register():
             elif conn.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE AND email != ''", (email,)).fetchone():
                 error = 'Questo indirizzo email è già usato da un altro account.'
             conn.execute('INSERT INTO login_attempts (ip, ts) VALUES (?, ?)', (key, now))
+            if error is None and invite_only and not accounts.use_invite(conn, invite, username):
+                error = "L'invito è già stato usato: chiedine uno nuovo."
             if error is None:
                 h = generate_password_hash(pw)
                 new_id = conn.execute('INSERT INTO users (username, password_hash, is_demo, email, email_verified) '
@@ -328,16 +370,14 @@ def register():
                 with finance_db(user_id=new_id) as user_conn:   # le categorie di partenza appartengono al nuovo utente
                     demo_data.seed_categories(user_conn, new_id)
                     user_conn.commit()
-                session.clear()
-                session['uid'], session['fp'] = new_id, fingerprint(h)
-                session.permanent = True
+                open_session(conn, new_id, h)
                 try:
                     send_verification(conn, new_id, username, email)
                 except mailer.MailError:
                     flash("Account creato, ma l'email di conferma non è partita: riprova con «Mandami di nuovo il link».", 'warning')
                 return redirect(url_for('auth.verify_pending'))
             conn.commit()
-    return render_template('register.html', error=error, username=username, email=email_raw)
+    return page(error=error, username=username, email=email_raw)
 
 
 # ── Verifica dell'email ──────────────────────────────────────────────────────
@@ -448,6 +488,7 @@ def reset_password(token):
                 conn.execute('UPDATE users SET password_hash=?, email_verified=1 WHERE id=?',
                              (generate_password_hash(pw), tok[1]))
                 conn.execute("DELETE FROM auth_tokens WHERE user_id=? AND kind='reset' AND used=0", (tok[1],))
+                conn.execute('DELETE FROM sessions WHERE user_id=?', (tok[1],))
                 conn.commit()
                 session.clear()
                 flash('Password cambiata: accedi con quella nuova. Le sessioni aperte sugli altri dispositivi sono chiuse.', 'success')
