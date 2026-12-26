@@ -119,7 +119,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 // Un solo modale per aggiungere (clic sul mese) e modificare (matita) una spesa prevista.
 const formPrev = document.getElementById('form-previsto'), addUrl = formPrev.action;
 const MESI = {{ mesi|tojson }};

@@ -11,15 +11,15 @@
     {% if active_tab == 'spese' %}
     <form method="GET" action="{{ url_for('elenco.index') }}" class="el-filters">
         <input type="hidden" name="tab" value="spese">
-        <select name="anno" class="bar-field" onchange="this.form.submit()">
+        <select name="anno" class="bar-field" data-autosubmit>
             <option value="">Tutti gli anni</option>
             {% for a in anni_exp %}<option value="{{ a }}" {% if f_exp.anno==a %}selected{% endif %}>{{ a }}</option>{% endfor %}
         </select>
-        <select name="mese" class="bar-field" onchange="this.form.submit()">
+        <select name="mese" class="bar-field" data-autosubmit>
             <option value="">Tutti i mesi</option>
             {% for i in range(1,13) %}<option value="{{ i }}" {% if f_exp.mese==i|string %}selected{% endif %}>{{ mesi_it[i] }}</option>{% endfor %}
         </select>
-        <select name="cat" class="bar-field" onchange="this.form.submit()">
+        <select name="cat" class="bar-field" data-autosubmit>
             <option value="">Tutte le categorie</option>
             {% for c in cats_exp %}<option value="{{ c }}" {% if f_exp.cat==c %}selected{% endif %}>{{ c }}</option>{% endfor %}
         </select>
@@ -31,11 +31,11 @@
     {% else %}
     <form method="GET" action="{{ url_for('elenco.index') }}" class="el-filters">
         <input type="hidden" name="tab" value="entrate">
-        <select name="anno_e" class="bar-field" onchange="this.form.submit()">
+        <select name="anno_e" class="bar-field" data-autosubmit>
             <option value="">Tutti gli anni</option>
             {% for a in anni_inc %}<option value="{{ a }}" {% if f_inc.anno==a %}selected{% endif %}>{{ a }}</option>{% endfor %}
         </select>
-        <select name="mese_e" class="bar-field" onchange="this.form.submit()">
+        <select name="mese_e" class="bar-field" data-autosubmit>
             <option value="">Tutti i mesi</option>
             {% for i in range(1,13) %}<option value="{{ i }}" {% if f_inc.mese==i|string %}selected{% endif %}>{{ mesi_it[i] }}</option>{% endfor %}
         </select>
@@ -235,7 +235,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 // Intestazione della tabella agganciata sotto la barra comandi (la cui altezza può cambiare
 // quando i filtri vanno a capo su schermi stretti).
 const elBar = document.getElementById('el-bar');

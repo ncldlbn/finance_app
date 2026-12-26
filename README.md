@@ -2,7 +2,7 @@
 
 A self-hosted personal finance tracker built with **Flask** and **SQLite**. It records expenses and
 income, follows your net worth month by month, and turns the data into interactive dashboards,
-heat-map tables and charts — all in a single-user, dark-themed web app.
+heat-map tables and charts — all in a multi-user web app with light and dark themes.
 
 > The interface is in **Italian**, so the screenshots below show Italian labels (Spese = expenses,
 > Entrate = income, Risparmio = savings, Patrimonio = net worth, Spese previste = planned expenses).
@@ -190,9 +190,10 @@ at the first start (see *Schema migrations* above). Categories are added from th
 
 To import expenses, income or net worth from a CSV use *Settings → Data*: rows go to the logged-in user only.
 
-### Recurring expenses every day
+### The daily job
 
-Automatic recurring expenses are entered with the right date even if nobody opens the app: schedule
+`python scripts/run_recurring.py` also cleans up (see [Security](#security)): sign-ups whose e-mail was never confirmed,
+expired sessions and links, old login attempts. Automatic recurring expenses are entered with the right date even if nobody opens the app: schedule
 `python scripts/run_recurring.py` once a day, shortly after midnight (cron, or the *Tasks* tab on PythonAnywhere, with
 the same `FINANCE_DB` as the web app). Without the schedule nothing is lost: the first page opened each day catches up
 every missed month. The two can coexist, since each rule runs once per month (table `recurring_runs`).
@@ -214,10 +215,10 @@ Nothing is shared or visible across users.
 ![Demo account: read-only notice](docs/screenshots/demo-account.png)
 
 - **Login with user name or e-mail + password** (neither is case-sensitive). The session is a signed cookie
-  (HttpOnly, `SameSite=Lax`, `Secure` over HTTPS) valid for one year and renewed on every visit, so you enter the
-  password once per device. *Esci* at the bottom of the sidebar logs out; changing a password logs that user out
-  everywhere.
-- **Public sign-up** at `/registrati` (link on the login page): username + **e-mail** + password (min. 8 chars), 5 sign-ups per address per 15 min, new accounts get the starter categories. The e-mail must be **confirmed** with a link (valid 24 h): until then the account only sees a "check your e-mail" page (resend the link, fix the address, log out). Turn sign-up off with `REGISTRATION_OPEN=0`; users can also be created from the command line (`scripts/add_user.py <name> --email <address>`, address taken as verified).
+  (HttpOnly, `SameSite=Lax`, `Secure` over HTTPS) backed by a row in the `sessions` table; it lasts 30 days from the last
+  visit. *Esci* at the bottom of the sidebar deletes the row, so even a copied cookie stops working; changing the
+  password closes the other devices, and *Impostazioni › Account* can do the same at any time.
+- **Sign-up by invitation** at `/registrati`: `python scripts/invite.py Marco` prints a link that is good for one sign-up within 14 days (`--list` shows them all). `REGISTRATION_OPEN=1` opens sign-up to anyone, `0` turns it off. The form asks for username + **e-mail** + password (min. 8 chars), 5 sign-ups per address per 15 min, new accounts get the starter categories. The e-mail must be **confirmed** with a link (valid 24 h): until then the account only sees a "check your e-mail" page (resend the link, fix the address, log out). Never-confirmed accounts are deleted after 7 days. Users can also be created from the command line (`scripts/add_user.py <name> --email <address>`, address taken as verified).
 - **Forgotten password** (`/password-dimenticata`): a link valid one hour and usable once; the answer is the same whether the account exists or not, requests are rate-limited per address and per account, and after the reset every open session of that user ends. Only a SHA-256 fingerprint of each link's code is stored. Accounts created before e-mail existed keep working and can add an address in *Impostazioni › Account* (a new address replaces the old one only once confirmed).
 - **Sending e-mail** goes through any SMTP service (Brevo, Postmark, Mailgun, Amazon SES…): set `SMTP_HOST` and friends (see *Configuration*) and `APP_BASE_URL`, the public `https://` address the links are built from — never from the request's host, which can be forged. Without SMTP, in local mode the e-mails are written to the log; in production sign-up and password recovery stay off.
 - After 5 wrong attempts in 15 minutes for the same address **or** the same user name, the login answers `429`.
@@ -226,6 +227,24 @@ Nothing is shared or visible across users.
 - **Fail closed**: in production the app refuses to start without `SECRET_KEY` and at least one user with a
   password.
 - Only password **hashes** are stored — never passwords.
+
+### Security
+
+- **Client address**: attempts are limited per address, so the app must know the real one. `TRUSTED_PROXIES` is the
+  number of reverse proxies in front of it (default `1` in production, `0` with `FINANCE_LOCAL=1`); only what the last one
+  wrote in `X-Forwarded-For` counts. **Do not expose the app directly to the Internet with the default**: without a proxy
+  the header can be forged. An IPv6 address counts as its /64 network.
+- **Content-Security-Policy** with a one-time code per response: only this site's scripts and those in the templates run,
+  so injected markup cannot execute. Templates therefore have **no inline handlers** (`onclick="…"`): use
+  `addEventListener`, and `<script nonce="{{ csp_nonce() }}">`; data for scripts goes through `|tojson`. The app also sends
+  HSTS (over HTTPS), `X-Frame-Options`, `nosniff`, `Referrer-Policy`, and `no-store` on every page.
+- **No third parties**: Plotly, fonts and icons are served from [`static/vendor`](static/vendor/README.md).
+- Requests are limited to 3 MB; five wrong passwords in 15 minutes also block the settings that ask for it.
+- **Privacy notice** at `/privacy` (Italian), linked from login and sign-up. Set `PRIVACY_OWNER` and `PRIVACY_EMAIL`, and
+  read it before inviting anyone: it states what the app really does, and must stay true for your server.
+- `/salute` answers `ok` if the app and the database work: point an uptime monitor at it.
+- Dependencies are pinned; a weekly GitHub Action runs `pip-audit`.
+- `python -m unittest discover -s tests` covers all of this in `tests/test_sicurezza.py`.
 
 ### Setting it up (e.g. on PythonAnywhere)
 
@@ -282,6 +301,9 @@ tried against the other user's data, including guessed ids).
 | Local mode | `FINANCE_LOCAL=1` | off (production) |
 | SMTP server for e-mail | `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_SECURITY` (`starttls` / `ssl` / `none`), `MAIL_FROM` | not set (no e-mail) |
 | Public address for links in e-mails | `APP_BASE_URL` (`https://…`, required with SMTP in production) | — |
+| Sign-up | `REGISTRATION_OPEN`: `invite`, `1` (anyone), `0` (off) | `invite` |
+| Reverse proxies in front of the app | `TRUSTED_PROXIES` | `1` (`0` in local mode) |
+| Privacy notice | `PRIVACY_OWNER`, `PRIVACY_EMAIL`, `PRIVACY_HOSTING`, `PRIVACY_MAIL_PROVIDER`, `PRIVACY_BACKUP_DAYS` (60) | generic wording |
 | Budget (essential / extra / savings) | *Impostazioni* page, per year (value + monthly / yearly, each) | not set |
 
 Settings are stored in the `settings` table (key/value). A monthly value is converted to a yearly
@@ -326,7 +348,7 @@ one by multiplying by 12.
   endpoint answers, an empty database works, malformed inputs never produce a 5xx or dirty the database, and a
   valid expense is stored with the right type. `python -m unittest discover -s tests` checks the computed figures
   (balance, monthly extra budget and savings goal, references, cumulative, net worth, recurring rules, import) against
-  hand-calculated values. GitHub Actions runs them all on every push.
+  hand-calculated values, plus the security rules (sessions, invitations, limits, headers). GitHub Actions runs them all on every push.
 
 ## Data model
 
@@ -346,6 +368,8 @@ SQLite, all amounts in euros. The schema is created and upgraded by the migratio
 | `recurring_runs` | Months already done for each rule | `rule_id`, `month`, `expense_id` |
 | `planned_expenses` | Planned-expense reminders | `month` (`YYYY-MM`), `euro`, `description`, `category`, `due_date` |
 | `budgets` | Budget per user, year and kind | `user_id`, `year`, `kind` (`essential` / `extra` / `savings`), `value`, `period` (`mensile` / `annuale`) |
+| `sessions` | Open sessions (SHA-256 of the cookie's code) | `token_hash`, `user_id`, `last_seen` |
+| `invites` | Sign-up invitations (SHA-256 of the code) | `code_hash`, `note`, `expires`, `used_by` |
 | `settings` | Key / value settings | legacy budget keys (migrated into `budgets` on first start) |
 
 Net-worth slots and groups are defined in [`wealth.py`](wealth.py) (a slot has a stable code such as `liq_1`;
@@ -367,6 +391,7 @@ finance_app/
 ├── validators.py           # parsing/validation of every form field and URL parameter
 ├── migrations.py           # versioned schema migrations (PRAGMA user_version)
 ├── recurring.py            # recurring rules: what is due, what is already done
+├── accounts.py             # account deletion, periodic clean-up, invitations
 ├── pyproject.toml          # ruff configuration (real errors only, not style)
 ├── .github/workflows/ci.yml  # lint + smoke check on every push
 ├── blueprints/
@@ -377,11 +402,13 @@ finance_app/
 │   ├── auth.py             # login/logout, current user, read-only demo, origin check
 │   ├── patrimonio.py       # /patrimonio    net worth (slots, see wealth.py)
 │   ├── previste.py         # /previste      planned expenses
+│   ├── pagine.py           # /privacy, /salute
 │   └── impostazioni.py     # /impostazioni  categories, budget, goal
 ├── templates/              # Jinja templates (one per page + base.html)
 ├── static/                 # style.css, main.js (modals, tabs, sidebar)
 ├── scripts/
 │   ├── make_demo_db.py     # synthetic demo database
+│   ├── invite.py           # creates sign-up invitations
 │   ├── add_user.py         # creates users (incl. the demo account) / resets a password
 │   ├── set_password.py     # generates APP_PASSWORD_HASH and SECRET_KEY
 │   ├── check_scoping.py    # static check: SQL on personal data must filter by user
@@ -406,7 +433,5 @@ needed for the alternative views and writes PNG files to `docs/screenshots/`.
 
 ## Limitations
 
-- Personal use: accounts are created from the command line (no sign-up, no password reset by e-mail, no roles).
+- No roles and no two-factor authentication.
 - The UI is in Italian only.
-- Charts need internet access to load Plotly.js, fonts and icons from CDNs.
-- Dark theme only.

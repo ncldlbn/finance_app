@@ -1,5 +1,6 @@
 import logging
 import os
+import secrets
 import sqlite3
 import uuid
 from datetime import timedelta
@@ -7,6 +8,8 @@ from logging.handlers import RotatingFileHandler
 
 from flask import Flask, flash, g, has_request_context, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
+from accounts import SESSION_DAYS
 from config import Config
 from palette import P as _PALETTE, P_LIGHT as _PALETTE_LIGHT
 from validators import ValidationError
@@ -60,12 +63,20 @@ def create_app(config=Config):
     app.config.update(
         LOCAL_NO_LOGIN=local and n_users == 0,
         MAIL_READY=mailer.configured() or local,
-        REGISTRATION_OPEN=os.environ.get('REGISTRATION_OPEN', '1') != '0',
+        # Registrazione: 'invite' (predefinito) serve un invito (scripts/invite.py), '1' aperta a tutti, '0' chiusa.
+        REGISTRATION=os.environ.get('REGISTRATION_OPEN', '').strip() or 'invite',
+        MAX_CONTENT_LENGTH=3 * 1024 * 1024,          # il file più grande che si importa è 2 MB (importer.MAX_BYTES)
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE='Lax',
         SESSION_COOKIE_SECURE=not local,
-        PERMANENT_SESSION_LIFETIME=timedelta(days=365),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=SESSION_DAYS),
     )
+
+    # Indirizzo del client dietro il proxy HTTPS: vale solo ciò che ha scritto l'ultimo proxy fidato, non il resto di
+    # X-Forwarded-For, che chiunque può falsificare (e aggirare così i limiti ai tentativi).
+    proxies = int(os.environ.get('TRUSTED_PROXIES', '0' if local else '1'))
+    if proxies:
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies)
 
     # I file statici si possono tenere in cache a lungo: il parametro ?v= (data di modifica) cambia
     # quando CSS o JS cambiano, quindi dopo un aggiornamento il browser scarica subito la versione nuova.
@@ -82,7 +93,7 @@ def create_app(config=Config):
     def inject_palette():
         return {'PALETTE': _PALETTE, 'PALETTE_LIGHT': _PALETTE_LIGHT, 'asset_v': _asset_version(),
                 'current_user': g.user if has_request_context() else None,
-                'registration_open': has_request_context() and app.config['REGISTRATION_OPEN'] and not app.config['LOCAL_NO_LOGIN']}
+                'registration_open': has_request_context() and app.config['REGISTRATION'] in ('1', 'invite') and not app.config['LOCAL_NO_LOGIN']}
 
     # Compressione delle risposte (pagine fino a ~120 KB): attiva se Flask-Compress è installato.
     try:
@@ -100,6 +111,7 @@ def create_app(config=Config):
     from blueprints.patrimonio import patrimonio_bp
     from blueprints.impostazioni import impostazioni_bp
     from blueprints.guida import guida_bp
+    from blueprints.pagine import pagine_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(dashboard_bp)
@@ -110,10 +122,41 @@ def create_app(config=Config):
     app.register_blueprint(patrimonio_bp)
     app.register_blueprint(impostazioni_bp)
     app.register_blueprint(guida_bp)
+    app.register_blueprint(pagine_bp)
 
     _setup_logging(app)
+    _security_headers(app)
     _register_error_handlers(app)
     return app
+
+
+def _security_headers(app):
+    """Content-Security-Policy e simili. Si eseguono solo gli script di questo sito e quelli scritti nei template, che
+    portano il codice monouso della risposta (`csp_nonce()`): del codice iniettato nella pagina non partirebbe.
+    Gli stili in linea restano ammessi (attributi `style` nei template e in Plotly)."""
+    def nonce():
+        if not hasattr(g, 'csp_nonce'):
+            g.csp_nonce = secrets.token_urlsafe(16)
+        return g.csp_nonce
+
+    app.jinja_env.globals['csp_nonce'] = nonce
+
+    @app.after_request
+    def headers(resp):
+        script = "'self'" + (f" 'nonce-{g.csp_nonce}'" if hasattr(g, 'csp_nonce') else '')
+        resp.headers['Content-Security-Policy'] = (
+            f"default-src 'self'; script-src {script}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+            "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+        resp.headers['X-Frame-Options'] = 'DENY'
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        resp.headers['Referrer-Policy'] = 'same-origin'          # il Referer serve al controllo dell'origine
+        resp.headers['Cross-Origin-Opener-Policy'] = 'same-origin'
+        resp.headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=(), payment=()'
+        if request.is_secure:
+            resp.headers['Strict-Transport-Security'] = 'max-age=31536000'
+        if request.endpoint != 'static':
+            resp.headers['Cache-Control'] = 'no-store'            # conti personali: niente copie nel browser
+        return resp
 
 
 def _setup_logging(app):

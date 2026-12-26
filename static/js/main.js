@@ -227,6 +227,9 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') document.querySelectorAll('.modal-overlay.open').forEach(closeModal);
 });
 
+// ---- FILTRI: al cambio si invia il modulo ----
+document.querySelectorAll('[data-autosubmit]').forEach(el => el.addEventListener('change', () => el.form.submit()));
+
 // ---- CONFIRM DELETE ----
 document.querySelectorAll('[data-confirm]').forEach(el => {
     el.addEventListener('click', e => {

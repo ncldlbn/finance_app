@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Dashboard — Finance Tracker{% endblock %}
 {% block plotly %}
-<script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
-<script src="https://cdn.plot.ly/plotly-locale-it-2.32.0.js"></script>
+<script src="{{ url_for('static', filename='vendor/plotly-basic-2.32.0.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/plotly-locale-it-2.32.0.js') }}"></script>
 {% endblock %}
 
 {% block head %}
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 {# Passando da un periodo all'altro (o tra Mese e Anno) la pagina si ricarica: con le View Transitions il
    browser fa una breve dissolvenza invece di un lampo. Vale solo tra due pagine della Dashboard (entrambe devono
    attivarle); dove non è supportato non cambia nulla. #}
@@ -254,7 +253,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 const _P = PALETTE, _PL = PALETTE.plot;
 const CFG = { responsive: true, displayModeBar: false };
 const MESI_IT = ['Gen','Feb','Mar','Apr','Mag','Giu','Lug','Ago','Set','Ott','Nov','Dic'];

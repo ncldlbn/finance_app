@@ -44,9 +44,9 @@
 
 {% block scripts %}
 {% if not empty %}
-<script>
+<script nonce="{{ csp_nonce() }}">
 // ── Heatmap mesi × categorie ───────────────────────────────────────────
-const HD = {{ heat_json|safe }};
+const HD = {{ heat|tojson }};
 const HMESI = ['Gennaio','Febbraio','Marzo','Aprile','Maggio','Giugno','Luglio','Agosto','Settembre','Ottobre','Novembre','Dicembre'];
 const heatState = { unit: 'abs', agg: 'mese', period: 'all' };
 const fmtEur = v => v.toLocaleString('it-IT', { maximumFractionDigits: 0 });

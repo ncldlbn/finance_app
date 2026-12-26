@@ -1,6 +1,6 @@
 {# Imposta il tema prima del primo disegno (niente lampo di tema sbagliato). Scelta: utente registrato → quella
    salvata nel suo profilo; demo e pagine di accesso → quella ricordata dal browser; altrimenti «auto» (sistema). #}
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     var el = document.documentElement, pref = el.getAttribute('data-theme-pref') || '';
     try { if (!pref) pref = localStorage.getItem('theme') || ''; else localStorage.setItem('theme', pref); } catch (e) {}

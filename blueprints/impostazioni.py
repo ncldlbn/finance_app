@@ -4,11 +4,12 @@ from werkzeug.security import check_password_hash, generate_password_hash
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from db import finance_db
 from datetime import datetime
+import accounts
 import wealth
 from helpers import q, all_years, budget_row, BUDGET_KINDS
 import importer
 import mailer
-from blueprints.auth import MAX_MAILS, fingerprint, mail_ready, normalize_email, rate_hit, send_verification
+from blueprints.auth import MAX_FAILS, MAX_MAILS, close_other_sessions, fingerprint, mail_ready, normalize_email, rate_hit, send_verification
 from validators import (ValidationError, parse_amount, parse_id, parse_int, parse_text, year_arg,
                         YEAR_MIN, YEAR_MAX)
 
@@ -61,6 +62,8 @@ def _render(tab, report=None):
             years = sorted({this_year + 1, this_year, anno, *data_years}, reverse=True)
             ctx.update(budgets=budgets, budget_year=anno, budget_years=years,
                        inherited=[k for k in BUDGET_KINDS if k not in explicit])
+        elif tab == 'account':
+            ctx['n_sessions'] = conn.execute('SELECT COUNT(*) FROM sessions WHERE user_id=current_uid()').fetchone()[0]
         elif tab == 'patrimonio':
             wcfg = wealth.config(conn)
             ctx.update(wealth_cfg=wcfg, w_hidden=wealth.hidden_with_values(conn, wcfg), presets=wealth.PRESET_LABELS)
@@ -290,17 +293,21 @@ def export_wealth():
 
 # ── Account ──────────────────────────────────────────────────────────────────
 
-# Tabelle con i dati personali: tutte hanno `user_id`. Se ne aggiungi una nuova, aggiungila anche qui.
-USER_TABLES = ('expenses', 'incomes', 'category', 'recurring_runs', 'recurring_expenses', 'planned_expenses', 'budgets',
-               'wealth_values', 'wealth_slots', 'wealth_group_settings', 'patrimonio', 'auth_tokens')
-
-
 def _check_account_password(conn, password, field):
-    """Controlla la password dell'utente in sessione; rallenta chi sbaglia. ValidationError se è errata."""
+    """Controlla la password dell'utente in sessione. ValidationError se è errata, o dopo MAX_FAILS errori nella finestra
+    (chi trovasse un dispositivo aperto non può provarne a raffica)."""
+    key = f"pw:u:{g.user['id']}"
+    conn.execute('DELETE FROM login_attempts WHERE ts < ?', (time.time() - accounts.ATTEMPTS_SECONDS,))
+    if conn.execute('SELECT COUNT(*) FROM login_attempts WHERE ip=?', (key,)).fetchone()[0] >= MAX_FAILS:
+        conn.commit()
+        raise ValidationError('Troppi tentativi con la password sbagliata. Riprova tra qualche minuto.', field)
     row = conn.execute('SELECT password_hash FROM users WHERE id=?', (g.user['id'],)).fetchone()
     if not row or not row[0] or not check_password_hash(row[0], password or ''):
+        conn.execute('INSERT INTO login_attempts (ip, ts) VALUES (?, ?)', (key, time.time()))
+        conn.commit()
         time.sleep(1)
         raise ValidationError('Password errata.', field)
+    conn.execute('DELETE FROM login_attempts WHERE ip=?', (key,))
     return row[0]
 
 
@@ -317,10 +324,21 @@ def change_password():
             raise ValidationError('La nuova password è uguale a quella attuale.', 'new_password')
         new_hash = generate_password_hash(new)
         conn.execute('UPDATE users SET password_hash=? WHERE id=?', (new_hash, g.user['id']))
+        close_other_sessions(conn, g.user['id'])
         conn.commit()
     # Cambiare password invalida le sessioni (l'impronta dipende dall'hash): questa resta valida, le altre no.
     session['fp'] = fingerprint(new_hash)
     flash('Password cambiata. Gli altri dispositivi dovranno rifare l\'accesso.', 'success')
+    return _back('account')
+
+
+@impostazioni_bp.route('/impostazioni/account/sessioni', methods=['POST'])
+def close_sessions():
+    """Esce da tutti gli altri dispositivi."""
+    with finance_db(user_id=0) as conn:
+        n = close_other_sessions(conn, g.user['id'])
+        conn.commit()
+    flash('Accesso chiuso sugli altri dispositivi.' if n else 'Nessun altro dispositivo era collegato.', 'success')
     return _back('account')
 
 
@@ -369,10 +387,8 @@ def delete_account():
     uid = g.user['id']
     with finance_db(user_id=0) as conn:
         _check_account_password(conn, request.form.get('password'), 'password')
-        for table in USER_TABLES:
-            conn.execute(f'DELETE FROM {table} WHERE user_id=?', (uid,))
-        conn.execute('DELETE FROM users WHERE id=?', (uid,))
         conn.commit()
+    accounts.delete_user(uid)
     session.clear()
     flash('Account eliminato, insieme a tutti i suoi dati.', 'success')
     return redirect(url_for('auth.login'))

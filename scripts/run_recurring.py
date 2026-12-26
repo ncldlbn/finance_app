@@ -1,4 +1,5 @@
-"""Inserisce le spese ricorrenti automatiche dovute, per tutti gli utenti.
+"""Lavoro giornaliero: inserisce le spese ricorrenti automatiche dovute di tutti gli utenti e fa pulizia
+(account mai verificati, sessioni e codici scaduti: vedi accounts.cleanup).
 
     python scripts/run_recurring.py
 
@@ -12,11 +13,14 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import accounts
 import recurring
 from db import finance_db
 
 
 def main():
+    for name in accounts.cleanup():
+        print(f'{name}: account eliminato, email mai confermata')
     with finance_db(user_id=0) as conn:                     # `users` non è una tabella personale
         users = conn.execute('SELECT id, username FROM users WHERE is_demo=0 ORDER BY id').fetchall()
     failed = 0

@@ -3,6 +3,12 @@
 {% block card %}
 <form method="POST">
     <div class="form-stack">
+        {% if invite_only %}
+        <div class="form-group">
+            <label>Codice d'invito</label>
+            <input type="text" name="invito" value="{{ invito }}" class="form-control" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="100" required>
+        </div>
+        {% endif %}
         <div class="form-group">
             <label>Nome utente</label>
             <input type="text" name="username" value="{{ username }}" class="form-control" autocomplete="username" autocapitalize="none" pattern="[A-Za-z0-9._\-]{3,40}" required autofocus>
@@ -20,6 +26,7 @@
             <input type="password" name="password2" class="form-control" autocomplete="new-password" minlength="8" required>
         </div>
         <button type="submit" class="btn btn-primary btn-block"><span class="material-icons-round">person_add</span>Crea account</button>
+        <p class="auth-text" style="margin:0;font-size:0.78rem">Prima di iscriverti leggi l'<a href="{{ url_for('pagine.privacy') }}" target="_blank">informativa sulla privacy</a>: spiega quali dati si conservano e chi può vederli.</p>
     </div>
 </form>
 <p class="auth-links">Hai già un account? <a href="{{ url_for('auth.login') }}">Accedi</a></p>
