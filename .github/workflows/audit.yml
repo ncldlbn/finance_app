@@ -14,10 +14,18 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [main, postgres]          # il controllo a orario parte solo dal branch principale: qui li guarda entrambi
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.branch }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install pip-audit
-      - run: pip-audit -r requirements.txt
+      - run: |
+          if [ -f requirements.lock ]; then pip-audit --disable-pip -r requirements.lock
+          else pip-audit -r requirements.txt; fi
