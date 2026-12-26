@@ -70,7 +70,7 @@ def index():
              'essential': total(m, 'essential'), 'extra': total(m, 'extra'),
              'other': total(m, '')} for m in months]
 
-    return render_template('previste.html', grid=grid, start=start, n=n,
+    return render_template('previste.html', grid=grid, mesi=MESI_IT_FULL, start=start, n=n,
         prev1=_shift(start, -1), next1=_shift(start, 1),
         prev_span=_shift(start, -span), next_span=_shift(start, span), cur=cur,
         essential_cats=[c[1] for c in cats if c[0] == 'essential'],
@@ -78,10 +78,8 @@ def index():
         today=today.date().isoformat())
 
 
-@previste_bp.route('/previste/add', methods=['POST'])
-def add():
-    start = request.form.get('start', '')
-    n = request.form.get('n', '')
+def _form(conn):
+    """Campi del modulo (aggiunta e modifica): (mese, importo, descrizione, categoria o '', scadenza o '')."""
     month       = parse_ym(request.form.get('month'))
     euro        = parse_amount(request.form.get('euro'), positive=True, allow_zero=False)
     description = parse_text(request.form.get('description'), label='Descrizione', required=True)
@@ -89,15 +87,34 @@ def add():
     due_date    = parse_date(due_raw, 'due_date', 'Scadenza') if due_raw else ''
     if due_date and not due_date.startswith(month):
         raise ValidationError('La scadenza deve cadere nel mese scelto.', 'due_date')
+    category = ''
+    if (request.form.get('category') or '').strip():                # la categoria è facoltativa
+        category, _ = category_info(conn, request.form.get('category'))
+    return month, euro, description, category, due_date
+
+
+@previste_bp.route('/previste/add', methods=['POST'])
+def add():
     with finance_db() as conn:
-        category = ''
-        if (request.form.get('category') or '').strip():            # la categoria è facoltativa
-            category, _ = category_info(conn, request.form.get('category'))
         conn.execute("INSERT INTO planned_expenses (user_id, month, euro, description, category, due_date) "
-                     "VALUES (current_uid(),?,?,?,?,?)", (month, euro, description, category, due_date))
+                     "VALUES (current_uid(),?,?,?,?,?)", _form(conn))
         conn.commit()
     flash('Spesa prevista aggiunta.', 'success')
-    return _back(start, n)
+    return _back(request.form.get('start', ''), request.form.get('n', ''))
+
+
+@previste_bp.route('/previste/<int:pid>/edit', methods=['POST'])
+def edit(pid):
+    """Modifica una previsione, anche spostandola in un altro mese."""
+    with finance_db() as conn:
+        found = conn.execute("UPDATE planned_expenses SET month=?, euro=?, description=?, category=?, due_date=? "
+                             "WHERE id=? AND user_id=current_uid()", (*_form(conn), pid)).rowcount
+        conn.commit()
+    if found:
+        flash('Spesa prevista aggiornata.', 'success')
+    else:
+        flash('Spesa prevista non trovata.', 'error')
+    return _back(request.form.get('start', ''), request.form.get('n', ''))
 
 
 @previste_bp.route('/previste/<int:pid>/delete', methods=['POST'])
@@ -125,7 +142,7 @@ def convert(pid):
         cat = conn.execute("SELECT type FROM category WHERE user_id=current_uid() AND category=? COLLATE NOCASE",
                            (category,)).fetchone() if category else None
         if not cat:
-            flash('Per convertire serve una categoria: assegnala (elimina e reinserisci la previsione con la categoria).', 'error')
+            flash('Per convertire serve una categoria: modifica la previsione e scegline una.', 'error')
             return _back(start, n)
         date = due_date or datetime.today().date().isoformat()
         conn.execute("INSERT INTO expenses (date, euro, category, description, user_id, type) "

@@ -159,8 +159,8 @@
                                                   ('savings', 'savings', 'Risparmio', 'obiettivo di risparmio', 'var(--data-savings)')] %}
         <div class="budget-row">
             <div class="budget-label"><span class="pill-dot" style="background:{{ color }};opacity:1"></span>{{ label }}<small>{{ hint }}</small></div>
-            <input type="number" step="0.01" min="0" name="{{ key }}_value" class="form-control" data-budget="{{ key }}"
-                   value="{{ budgets[key].value if budgets[key].value else '' }}" placeholder="0.00">
+            <input type="text" inputmode="decimal" autocomplete="off" name="{{ key }}_value" class="form-control" data-budget="{{ key }}"
+                   value="{{ '%.2f'|format(budgets[key].value) if budgets[key].value else '' }}" placeholder="0.00">
             <select name="{{ key }}_period" class="form-control" data-budget-period="{{ key }}">
                 <option value="mensile" {% if budgets[key].period == 'mensile' %}selected{% endif %}>Mensile</option>
                 <option value="annuale" {% if budgets[key].period == 'annuale' %}selected{% endif %}>Annuale</option>
@@ -234,7 +234,7 @@
     <p class="text-muted" style="font-size:0.8rem;margin-bottom:14px">
         Carica un file <b>CSV o TXT</b> con spese, entrate o patrimonio. Il file viene controllato per intero:
         se una riga non è valida <b>non si importa nulla</b> e ti dico quali righe correggere. Le righe già
-        presenti vengono saltate, quindi puoi ripetere l'importazione senza creare doppioni.
+        presenti, uguali in tutto, vengono saltate, quindi puoi ripetere l'importazione senza creare doppioni.
     </p>
 
     {% if report %}
@@ -275,7 +275,7 @@
     <ul class="import-rules">
         <li>Testo semplice in <b>UTF-8</b>; separatore <b>;</b> (punto e virgola), <b>,</b> (virgola) o <b>tabulazione</b>.</li>
         <li>La <b>prima riga</b> è l'intestazione con i nomi delle colonne; l'ordine delle colonne non conta.</li>
-        <li><b>Date</b>: <code>2025-03-14</code> oppure <code>14/03/2025</code>. <b>Importi</b>: <code>42,50</code>, <code>42.50</code> o <code>1.250,00</code>; i negativi (rimborsi) vanno con il segno meno.</li>
+        <li><b>Date</b>: <code>2025-03-14</code> oppure <code>14/03/2025</code>. <b>Importi</b>: <code>1250,50</code> o <code>1250.50</code>, <b>senza separatore delle migliaia</b>; i negativi (rimborsi) vanno con il segno meno.</li>
         <li>Massimo 2 MB e 20.000 righe per file.</li>
     </ul>
     {% for key, f in formats.items() %}

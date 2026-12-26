@@ -219,22 +219,6 @@ def delete_category(cid):
     return _back('categorie')
 
 
-@impostazioni_bp.route('/impostazioni/save', methods=['POST'])
-def save():
-    with finance_db() as conn:
-        cats = q(conn, "SELECT id FROM category WHERE user_id=current_uid()")
-        for (cat_id,) in cats:
-            raw = request.form.get(f'budget_{cat_id}', '0').replace(',', '.').strip() or '0'
-            try:
-                val = float(raw)
-            except ValueError:
-                val = 0.0
-            conn.execute("UPDATE category SET budget=? WHERE id=? AND user_id=current_uid()", (val, cat_id))
-        conn.commit()
-    flash('Budget aggiornati.', 'success')
-    return _back('categorie')
-
-
 # ── Dati: importazione ed esportazione ───────────────────────────────────────
 
 @impostazioni_bp.route('/impostazioni/importa', methods=['POST'])
@@ -263,30 +247,28 @@ def import_file():
         if errors:                                   # tutto o niente: nessuna riga viene scritta
             return _render('dati', report)
 
-        for r in ok:
-            if kind == 'spese':
-                dup = conn.execute("SELECT 1 FROM expenses WHERE user_id=current_uid() AND date=? AND euro=? AND category=? COLLATE NOCASE",
-                                   (r['date'], r['euro'], r['category'])).fetchone()
-                if not dup:
-                    conn.execute("INSERT INTO expenses (date, euro, category, description, user_id, type) VALUES (?,?,?,?,current_uid(),?)",
-                                 (r['date'], r['euro'], r['category'], r['description'], r['type']))
-            elif kind == 'entrate':
-                dup = conn.execute("SELECT 1 FROM incomes WHERE user_id=current_uid() AND date=? AND euro=? AND description=?",
-                                   (r['date'], r['euro'], r['description'])).fetchone()
-                if not dup:
-                    conn.execute("INSERT INTO incomes (date, euro, description, user_id) VALUES (?,?,?,current_uid())",
-                                 (r['date'], r['euro'], r['description']))
-            else:
-                dup = conn.execute("SELECT 1 FROM wealth_values WHERE user_id=current_uid() AND anno=? AND mese=?",
-                                   (r['anno'], r['mese'])).fetchone()
-                if not dup:
-                    for code, value in r['values'].items():
-                        conn.execute("INSERT INTO wealth_values (user_id, anno, mese, slot, value) VALUES (current_uid(),?,?,?,?)",
-                                     (r['anno'], r['mese'], code, value))
-            if dup:
-                report['skipped'] += 1
-            else:
-                report['added'] += 1
+        if kind == 'spese':
+            have = [importer.expense_key(*r) for r in q(
+                conn, "SELECT date, euro, COALESCE(category, ''), description FROM expenses WHERE user_id=current_uid()")]
+            new = importer.split_new(ok, have, lambda r: importer.expense_key(r['date'], r['euro'], r['category'], r['description']))
+            for r in new:
+                conn.execute("INSERT INTO expenses (date, euro, category, description, user_id, type) VALUES (?,?,?,?,current_uid(),?)",
+                             (r['date'], r['euro'], r['category'], r['description'], r['type']))
+        elif kind == 'entrate':
+            have = [importer.income_key(*r) for r in q(
+                conn, "SELECT date, euro, description FROM incomes WHERE user_id=current_uid()")]
+            new = importer.split_new(ok, have, lambda r: importer.income_key(r['date'], r['euro'], r['description']))
+            for r in new:
+                conn.execute("INSERT INTO incomes (date, euro, description, user_id) VALUES (?,?,?,current_uid())",
+                             (r['date'], r['euro'], r['description']))
+        else:
+            have = {tuple(r) for r in q(conn, "SELECT DISTINCT anno, mese FROM wealth_values WHERE user_id=current_uid()")}
+            new = [r for r in ok if (r['anno'], r['mese']) not in have]
+            for r in new:
+                for code, value in r['values'].items():
+                    conn.execute("INSERT INTO wealth_values (user_id, anno, mese, slot, value) VALUES (current_uid(),?,?,?,?)",
+                                 (r['anno'], r['mese'], code, value))
+        report.update(added=len(new), skipped=len(ok) - len(new))
         conn.commit()
 
     noun = {'spese': 'spese', 'entrate': 'entrate', 'patrimonio': 'mesi di patrimonio'}[kind]
@@ -309,7 +291,7 @@ def export_wealth():
 # ── Account ──────────────────────────────────────────────────────────────────
 
 # Tabelle con i dati personali: tutte hanno `user_id`. Se ne aggiungi una nuova, aggiungila anche qui.
-USER_TABLES = ('expenses', 'incomes', 'category', 'recurring_expenses', 'planned_expenses', 'budgets',
+USER_TABLES = ('expenses', 'incomes', 'category', 'recurring_runs', 'recurring_expenses', 'planned_expenses', 'budgets',
                'wealth_values', 'wealth_slots', 'wealth_group_settings', 'patrimonio', 'auth_tokens')
 
 

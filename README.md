@@ -128,7 +128,7 @@ two presets: **Financial net worth** (liquidity + emergency + short + long term)
 A calendar-like grid of the coming months. Click a month to add an item (amount, description, optional
 category and due date). Items are tinted by type and each month shows separate essential / extra
 totals. Planned expenses are **reminders only**: they never appear in the list or in any statistic
-until you convert them (✓) into a real expense.
+until you convert them (✓) into a real expense. The pencil edits an item or moves it to another month.
 
 ![Planned expenses](docs/screenshots/planned.png)
 
@@ -146,7 +146,7 @@ Six tabs. The sections sit flat on the page (no boxes), all at the same width:
   (total target = essential + extra).
 - **Net worth** – names, visibility and the total rule (see above).
 - **Data** – import the history of expenses, income and net worth from a CSV/TXT file (the page shows the expected
-  structure; all-or-nothing, rows already present are skipped) and download your data in the same format.
+  structure; all-or-nothing, rows already present — identical in every field — are skipped) and download your data in the same format.
 - **Theme** – light, dark or automatic (follows the device); saved in the profile, so it follows the account across
   devices. The demo account keeps the choice only in the browser.
 - **Account** – change password; delete the account and all its data (username + password + explicit confirmation).
@@ -188,8 +188,14 @@ FINANCE_LOCAL=1 FINANCE_DB=demo.db python app.py     # no users in this file: yo
 The app reads and writes `data/finance.db` (SQLite). If the file does not exist it is created, with all tables,
 at the first start (see *Schema migrations* above). Categories are added from the settings page.
 
-To import expenses from a CSV (`DD/MM/YYYY`, amounts like `€ 7,32`) see
-[`import_spese.py`](import_spese.py).
+To import expenses, income or net worth from a CSV use *Settings → Data*: rows go to the logged-in user only.
+
+### Recurring expenses every day
+
+Automatic recurring expenses are entered with the right date even if nobody opens the app: schedule
+`python scripts/run_recurring.py` once a day, shortly after midnight (cron, or the *Tasks* tab on PythonAnywhere, with
+the same `FINANCE_DB` as the web app). Without the schedule nothing is lost: the first page opened each day catches up
+every missed month. The two can coexist, since each rule runs once per month (table `recurring_runs`).
 
 ## Users and access
 
@@ -302,8 +308,8 @@ one by multiplying by 12.
 ## Robustness and development
 
 - **Input validation** – everything that comes from a form or the URL goes through
-  [`validators.py`](validators.py): amounts must be finite numbers (comma decimals accepted, `nan`/`inf`/absurd
-  values rejected), dates must exist in the calendar, years/months/ids are range-checked, categories must exist
+  [`validators.py`](validators.py): amounts have a single format (digits, then comma or dot and up to two decimals; **no thousands separator**, so
+  `1.500` is rejected rather than guessed; absurd values too), dates must exist in the calendar, years/months/ids are range-checked, categories must exist
   (the expense *type* is always derived from the category, never trusted from the form). An invalid form value
   raises a `ValidationError`, which the app turns into a red toast, highlights the field and sends you back to
   the form. URL parameters (page, year, filters…) never fail a page: they are corrected silently.
@@ -318,8 +324,9 @@ one by multiplying by 12.
 - **Checks** – `ruff check .` (syntax errors, undefined or unused names, common bug patterns — not style) and
   `python scripts/smoke.py`, which builds a throw-away demo database and verifies that every page and JSON
   endpoint answers, an empty database works, malformed inputs never produce a 5xx or dirty the database, and a
-  valid expense is stored with the right type. GitHub Actions runs both on every push. This is a smoke test, not
-  a unit-test suite: it does not verify the computed figures.
+  valid expense is stored with the right type. `python -m unittest discover -s tests` checks the computed figures
+  (balance, monthly extra budget and savings goal, references, cumulative, net worth, recurring rules, import) against
+  hand-calculated values. GitHub Actions runs them all on every push.
 
 ## Data model
 
@@ -335,7 +342,8 @@ SQLite, all amounts in euros. The schema is created and upgraded by the migratio
 | `wealth_slots` | Custom slot names and visibility | `user_id`, `slot`, `label`, `visible` |
 | `wealth_group_settings` | Which groups count in the total | `user_id`, `grp`, `counts` |
 | `patrimonio` | Legacy fixed-column snapshot, kept untouched after migration 005 | `anno`, `mese`, `bcc`, … |
-| `recurring_expenses` | Recurring rules | `day_of_month`, `euro`, `category`, `auto_insert`, `active` |
+| `recurring_expenses` | Recurring rules | `day_of_month`, `euro`, `category`, `auto_insert`, `active`, `start_month` |
+| `recurring_runs` | Months already done for each rule | `rule_id`, `month`, `expense_id` |
 | `planned_expenses` | Planned-expense reminders | `month` (`YYYY-MM`), `euro`, `description`, `category`, `due_date` |
 | `budgets` | Budget per user, year and kind | `user_id`, `year`, `kind` (`essential` / `extra` / `savings`), `value`, `period` (`mensile` / `annuale`) |
 | `settings` | Key / value settings | legacy budget keys (migrated into `budgets` on first start) |
@@ -358,7 +366,7 @@ finance_app/
 ├── demo_data.py            # synthetic data for the demo account and the screenshots
 ├── validators.py           # parsing/validation of every form field and URL parameter
 ├── migrations.py           # versioned schema migrations (PRAGMA user_version)
-├── import_spese.py         # CSV expense importer
+├── recurring.py            # recurring rules: what is due, what is already done
 ├── pyproject.toml          # ruff configuration (real errors only, not style)
 ├── .github/workflows/ci.yml  # lint + smoke check on every push
 ├── blueprints/

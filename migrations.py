@@ -12,7 +12,7 @@ Prima di applicare migrazioni a un database che contiene già dati, se ne salva 
 """
 import os
 import sqlite3
-from datetime import datetime
+from datetime import date, datetime
 
 
 def _run(conn, script):
@@ -252,6 +252,31 @@ def m_008_email_e_codici(conn):
     conn.execute('CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id, kind)')
 
 
+def m_009_registro_ricorrenti(conn):
+    """Registro delle spese ricorrenti già inserite (una riga per regola e mese, vedi recurring.py) e primo mese di cui
+    ogni regola risponde. Le regole esistenti partono dal mese in corso: i mesi passati non si toccano, e una spesa
+    di questo mese con lo stesso importo e categoria vale come già inserita (una spesa per una sola regola)."""
+    if 'start_month' not in _columns(conn, 'recurring_expenses'):
+        conn.execute("ALTER TABLE recurring_expenses ADD COLUMN start_month TEXT NOT NULL DEFAULT ''")
+    conn.execute("""CREATE TABLE IF NOT EXISTS recurring_runs (
+        user_id INTEGER NOT NULL,
+        rule_id INTEGER NOT NULL,
+        month TEXT NOT NULL,
+        expense_id INTEGER,
+        PRIMARY KEY (user_id, rule_id, month))""")
+    month = date.today().strftime('%Y-%m')
+    conn.execute('UPDATE recurring_expenses SET start_month=?', (month,))
+    used = set()
+    for rid, uid, euro, cat in conn.execute(
+            'SELECT id, user_id, euro, category FROM recurring_expenses ORDER BY day_of_month, id').fetchall():
+        for (eid,) in conn.execute("SELECT id FROM expenses WHERE user_id=? AND strftime('%Y-%m', date)=? AND euro=? "
+                                   'AND category=? COLLATE NOCASE ORDER BY date, id', (uid, month, euro, cat)).fetchall():
+            if eid not in used:
+                used.add(eid)
+                conn.execute('INSERT INTO recurring_runs (user_id, rule_id, month, expense_id) VALUES (?,?,?,?)', (uid, rid, month, eid))
+                break
+
+
 MIGRATIONS = [
     (1, 'baseline', m_001_baseline),
     (2, 'budgets_per_year', m_002_budgets_per_year),
@@ -261,6 +286,7 @@ MIGRATIONS = [
     (6, 'termine_ricorrenti_categorie_visibili', m_006_termine_ricorrenti_categorie_visibili),
     (7, 'ordine_categorie_tema', m_007_ordine_categorie_tema),
     (8, 'email_e_codici', m_008_email_e_codici),
+    (9, 'registro_ricorrenti', m_009_registro_ricorrenti),
 ]
 LATEST = MIGRATIONS[-1][0]
 

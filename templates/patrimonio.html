@@ -128,7 +128,7 @@
                     {% for s in edit_slots %}
                     <div class="form-group">
                         <label>{{ s.label }}{% if s.hidden %} <span class="text-muted">(nascosto)</span>{% endif %}</label>
-                        <input type="number" name="{{ s.code }}" class="form-control" step="0.01" placeholder="non inserito">
+                        <input type="text" inputmode="decimal" name="{{ s.code }}" class="form-control" autocomplete="off" placeholder="non inserito">
                     </div>
                     {% endfor %}
                 </div>

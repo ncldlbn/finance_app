@@ -5,7 +5,6 @@ si correggono in silenzio (`int_arg`, `clamp`). I dati dei moduli, invece, si co
 vanno bene, si solleva `ValidationError`: l'app la trasforma in un messaggio (toast) e riporta
 l'utente al modulo, evidenziando il campo (vedi `app.py`).
 """
-import math
 import re
 from datetime import datetime
 
@@ -16,6 +15,10 @@ AMOUNT_MAX = 1e9            # un miliardo di euro: oltre è quasi certamente un 
 TEXT_MAX = 300              # lunghezza massima di descrizioni e nomi
 
 
+_AMOUNT = re.compile(r'^[+-]?[0-9]+([.,][0-9]{1,2})?$')
+AMOUNT_HINT = 'scrivi solo le cifre, con virgola o punto per i decimali (al massimo due) e senza separatore delle migliaia, es. 1234,56'
+
+
 class ValidationError(ValueError):
     """Dato non valido. `field` è il nome del campo del modulo da evidenziare (se c'è)."""
     def __init__(self, message, field=None):
@@ -24,16 +27,16 @@ class ValidationError(ValueError):
 
 
 def parse_amount(raw, field='euro', label='Importo', *, positive=False, allow_zero=True, max_value=AMOUNT_MAX):
-    """Importo in euro da testo: accetta la virgola decimale e rifiuta nan/inf/valori enormi.
+    """Importo in euro da testo. Un solo formato: cifre, poi virgola o punto e uno o due decimali. Nessun separatore
+    delle migliaia: «1.500» è ambiguo (1500 o 1,50?) e si rifiuta, invece di indovinare.
     positive=True: solo valori > 0 (o >= 0 con allow_zero). Altrimenti anche negativi (rimborsi)."""
-    text = str(raw if raw is not None else '').replace(' ', '').replace('€', '').replace(',', '.')
+    text = str(raw if raw is not None else '').replace('€', '').strip()
     if text == '':
         raise ValidationError(f'{label}: campo obbligatorio.', field)
-    try:
-        value = float(text)
-    except ValueError:
-        raise ValidationError(f'{label} non valido.', field) from None
-    if not math.isfinite(value) or abs(value) > max_value:
+    if not _AMOUNT.match(text):
+        raise ValidationError(f'{label} non valido: {AMOUNT_HINT}.', field)
+    value = float(text.replace(',', '.'))
+    if abs(value) > max_value:
         raise ValidationError(f'{label} non valido.', field)
     if positive and (value < 0 or (value == 0 and not allow_zero)):
         raise ValidationError(f'{label} deve essere maggiore di zero.', field)

@@ -122,7 +122,7 @@
             {% for s in g.slots if s.visible %}
             <div class="form-group">
                 <label>{{ s.label }}</label>
-                <input type="number" name="{{ s.code }}" class="form-control" step="0.01" placeholder="0.00"
+                <input type="text" inputmode="decimal" name="{{ s.code }}" class="form-control" placeholder="0.00" autocomplete="off"
                        value="">
             </div>
             {% endfor %}
